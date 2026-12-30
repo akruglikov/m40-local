@@ -1,0 +1,15 @@
+/data/
+/dist/
+/.local/
+/m40-local
+*.exe
+*.test
+*.out
+*.log
+*.json
+*.png
+*.zip
+*.env
+*.iv
+token
+web-secret

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M40 Local</title>
+<link rel="stylesheet" href="/app.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><strong><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"/><circle cx="18" cy="12" r="4"/><path d="M5 22 Q18 32 31 22"/></svg>M40 Local</strong><span id="link">Подключение…</span></header>
+<main>
+<p id="notice" role="status" hidden></p>
+<section id="login" hidden><h1>Откройте личную ссылку</h1><p>При запуске M40 Local показывает ссылку в окне сервера. Используйте её целиком. После перезапуска сервера ссылка меняется.</p></section>
+<section id="setup" hidden>
+<small>Локальная сеть</small><h1 id="setupTitle">Подключение M40</h1>
+<p>Подключите робот к той же домашней сети. Выберите устройство из списка или введите его адрес.</p>
+<button id="discover">Найти устройства</button>
+<div id="results" aria-live="polite"></div>
+<form id="pair">
+<label>Адрес робота<input id="ip" required placeholder="IPv4" inputmode="decimal" autocomplete="off"></label>
+<label>Локальный токен miIO<input id="token" type="password" pattern="[A-Fa-f0-9]{32}" maxlength="32" placeholder="32 символа" autocomplete="off"></label>
+<p id="tokenNote">Токен хранится в профиле на этом компьютере. Для первого подключения нужен действующий токен.</p>
+<div class="row"><button id="cancel" type="button" class="light" hidden>Назад</button><button>Подключиться</button></div>
+</form></section>
+<div id="dashboard" hidden>
+<div class="stack">
+<section>
+<div class="line"><small>MIJIA M40</small><strong id="battery"></strong></div>
+<h1 id="status">Ожидание</h1><p id="sub"></p>
+<div class="line metrics"><div><small>Убрано</small><b id="area">—</b></div><div><small>Время</small><b id="minutes">—</b></div><div><small>Станция</small><b id="wash">—</b></div></div>
+<div id="issues" role="alert" hidden></div>
+<div id="buttons">
+<button data-act="wash" hidden>Продолжить промывку</button>
+<button data-act="start">Убрать всю квартиру</button>
+<button data-act="resume" hidden>Продолжить уборку</button>
+<div class="row"><button class="light" data-act="pause">Пауза</button><button class="light" data-act="dock">На базу</button></div>
+</div></section>
+<section><div class="line"><h2>Настройки уборки</h2><button class="txt" id="reset">Сбросить</button></div>
+<form id="settings"><label>Режим<select id="mode"></select></label><label>Мощность<select id="power"></select></label><label>Влажность салфеток<select id="water"></select></label>
+<button id="apply" disabled>Применить</button></form>
+</section></div>
+<div class="stack">
+<section><div class="line"><h2>План квартиры</h2><small id="source">Снимок</small></div>
+<p id="guide"></p>
+<div id="board" hidden><img id="map" alt="Сохранённый план"><svg id="ink" preserveAspectRatio="none"></svg></div>
+<button id="verify" hidden>Сверить план</button>
+<div id="zones" hidden>
+<div id="saved"></div>
+<label>Проходы<select id="repeat"><option>1</option><option>2</option><option>3</option></select></label>
+<div class="row"><button id="clear" class="light">Снять выбор</button><button id="clean">Убрать зону</button></div>
+</div>
+</section>
+<section><div class="line"><h2>Подключение</h2><button class="txt" id="reconnect">Настроить</button></div>
+<p id="device"></p><div class="line"><span id="stamp"></span><button id="refresh" class="txt">Обновить</button></div></section>
+</div></div>
+</main>
+<footer>M40 Local · Go · 0.1</footer>
+</body></html>
