@@ -18,12 +18,19 @@ import (
 // The 1.6 plan is a paletted PNG. Keep its original bytes and edits untouched.
 // Only render a local copy. A new plan or edit set needs explicit confirmation.
 type Plan struct {
-	Width, Height   int
-	Hash            string
-	Usable          bool
-	Zones           []Zone
-	png, grid       []byte
-	left, top, step int
+	Width, Height          int
+	Hash                   string
+	Usable                 bool
+	Zones                  []Zone
+	MapID, Left, Top, Step int
+	Rooms                  map[int]string
+	Centers                map[int][2]int
+	Shapes                 []Shape
+	original, png, grid    []byte
+	source                 string
+	scene                  Scene
+	info                   geo
+	left, top, step        int
 }
 type Zone struct {
 	Label  string
@@ -39,10 +46,13 @@ type layerItem struct {
 type layer struct{ Patches, Mirrors, Zones []layerItem }
 type geo struct {
 	MapID, Left, Top, Step int
+	VW                     map[string][][]int
+	Rooms                  map[string]map[string]any
 	Temporary              bool
 	Status                 *int
 }
 type edits struct {
+	Names   map[int]string
 	Geo     geo
 	Frame   []json.RawMessage
 	Pending bool
@@ -52,6 +62,9 @@ type edits struct {
 var badPlan = errors.New("проверьте plan.png и edits.json из одной резервной копии")
 
 func readPlan(dir string) (*Plan, error) {
+	return compose(dir, nil)
+}
+func compose(dir string, next *Scene) (*Plan, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "plan.png"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -108,7 +121,39 @@ func readPlan(dir string) (*Plan, error) {
 			p.grid[i] = v & 63
 		}
 	}
-	l := e.Layers[strconv.Itoa(g.MapID)]
+	p.info = g
+	p.MapID = g.MapID
+	p.Left = g.Left
+	p.Top = g.Top
+	p.Step = g.Step
+	p.original = bytes.Clone(p.grid)
+	p.source = p.Hash
+	sc := Scene{Source: p.Hash, Layer: e.Layers[strconv.Itoa(g.MapID)], Names: e.Names, VW: g.VW}
+	if next == nil {
+		var saved Scene
+		data, err := os.ReadFile(filepath.Join(dir, "local.json"))
+		if err == nil {
+			if json.Unmarshal(data, &saved) != nil {
+				return nil, badPlan
+			}
+			if saved.Source == p.Hash {
+				next = &saved
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if next != nil {
+		if next.Source != p.Hash {
+			return nil, badPlan
+		}
+		sc = *next
+		data, _ := json.Marshal(sc)
+		h := sha256.Sum256(data)
+		p.Hash = hex.EncodeToString(h[:])
+	}
+	p.scene = sc
+	l := sc.Layer
 	p.Usable = true
 	for _, t := range l.Patches {
 		pts := p.project(t.Coords)
@@ -147,6 +192,7 @@ func readPlan(dir string) (*Plan, error) {
 			p.Zones = append(p.Zones, Zone{t.Label, r, t.Repeat})
 		}
 	}
+	p.describe()
 	out := image.NewRGBA(im.Bounds())
 	for i, v := range im.Pix {
 		x, y := i%w, i/w

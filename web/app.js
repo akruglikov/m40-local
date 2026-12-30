@@ -13,7 +13,7 @@ function note(t='',ok=false){text('notice',t);$('notice').className=ok?'ok':'';s
 async function api(path,data={}){
  const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(data),signal:AbortSignal.timeout(33000)})
  if(r.status===401){sessionStorage.removeItem('m40');show('login',true);show('dashboard',false);show('setup',false);text('link','Нет доступа');throw Error('Откройте ссылку из окна сервера.')}
- if(path==='plan'&&r.ok)return r.blob()
+ if((path==='plan'||path==='survey')&&r.ok)return r.blob()
  const value=await r.json()
  if(!r.ok)throw Error(value.Error||'Проверьте параметры запроса.')
  return value
@@ -39,7 +39,8 @@ function rectangle(){
 function draw(){
  const ink=$('ink');ink.replaceChildren()
  const r=rectangle()
- if(r){
+ overlays(ink)
+ if(r&&boxTool()){
  const box=document.createElementNS(ink.namespaceURI,'rect')
  for(const [k,v] of Object.entries({x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1]}))box.setAttribute(k,v)
  ink.append(box)
@@ -48,29 +49,32 @@ function draw(){
  const dot=document.createElementNS(ink.namespaceURI,'circle')
  dot.setAttribute('cx',points[i]);dot.setAttribute('cy',points[i+1]);dot.setAttribute('r',Math.max(2,(profile.Plan?.Width||0)/90));ink.append(dot)
  }
+ $('commit').disabled=busy||(!localTools.includes(tool())&&!idle()&&(tool()!=='rooms'||!!preview))
  $('clean').disabled=!r||!idle()||!profile.Ready||busy
 }
 $('ink').onclick=e=>{
- if(!profile.Ready)return
+ if(!profile.Ready||busy)return
  const rect=e.currentTarget.getBoundingClientRect(),p=profile.Plan
- if(points.length===4)points=[]
+ if(!pointLimit())return
+ if(points.length>=pointLimit())points=[]
  points.push(Math.round((e.clientX-rect.left)*p.Width/rect.width),Math.round((e.clientY-rect.top)*p.Height/rect.height))
  draw()
 }
-$('clear').onclick=()=>{points=[];draw()}
+$('clear').onclick=()=>{points=[];resetPreview();draw()}
 async function renderPlan(){
  const p=profile.Plan
- show('source',p);show('board',p);show('zones',p&&profile.Ready)
+ show('tools',p&&profile.Ready);show('source',p);show('board',p);show('zones',p&&profile.Ready)
  show('verify',p?.Usable&&!profile.Ready)
  if(!p){text('guide','Чтобы перенести план из версии 1.6, скопируйте plan.png и edits.json из одной резервной копии в каталог данных и перезапустите сервер.');return}
  text('guide',!p.Usable?'Только просмотр. Нет подтверждённых координат для этого снимка.':!profile.Ready?'Сверьте этаж, границы и положение базы перед уборкой по координатам.':'Коснитесь двух противоположных углов зоны или выберите сохранённую зону.')
  if(loaded!==p.Hash){
+ points=[];setupEditor(p)
  const img=URL.createObjectURL(await api('plan'))
  if(loaded!==null)URL.revokeObjectURL($('map').src)
  $('map').src=img;loaded=p.Hash
  $('ink').setAttribute('viewBox',[0,0,p.Width,p.Height].join(' '))
  $('saved').replaceChildren()
- for(const z of p.Zones)choice('saved',z.Label,()=>{points=z.Rect.slice();$('repeat').value=z.Repeat;draw()})
+ for(const z of p.Zones||[])choice('saved',z.Label,()=>{points=z.Rect.slice();$('repeat').value=z.Repeat;draw()})
  }
  draw()
 }
@@ -119,6 +123,7 @@ async function render(p){
  text('stamp','Проверка в '+new Date().toLocaleTimeString('ru'))
  if(!dirty)restore()
  await renderPlan()
+ await panel(p)
 }
 async function run(fn,auto=false){
  if(busy)return
@@ -132,7 +137,7 @@ async function run(fn,auto=false){
  }else note(err.message)
  }finally{
  busy=false;buttons()
- if(!setup&&$('login').hidden)timer=setTimeout(()=>refresh(true),profile.State?.Values.task?6000:15000)
+ if(!setup&&$('login').hidden)timer=setTimeout(()=>refresh(true),profile.Stream?.Active?3000:profile.State?.Values.task?6000:15000)
  }
 }
 function refresh(auto=false){return run(async()=>render(await api('state')),auto)}
@@ -180,5 +185,4 @@ for(const b of document.querySelectorAll('[data-act]'))b.onclick=()=>{
 $('clean').onclick=()=>{
  if(rectangle()&&confirm('Начать уборку выделенной зоны?'))send('action',{Action:'areas',Rect:rectangle(),Repeat:Number($('repeat').value),Hash:profile.Plan.Hash})
 }
-if(key)refresh()
-else{show('login',true);text('link','Нужна ссылка')}
+window.addEventListener('DOMContentLoaded',()=>{if(key)refresh();else{show('login',true);text('link','Нужна ссылка')}})

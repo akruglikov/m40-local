@@ -192,7 +192,7 @@ func Act(d Device, s State, name string, task int, areas [][5]int) error {
 	in := []map[string]any{}
 	switch name {
 	case "start", "areas":
-		if !idle(s) {
+		if !Ready(s) {
 			return changed
 		}
 	case "resume":

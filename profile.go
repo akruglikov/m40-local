@@ -19,6 +19,7 @@ type profile struct {
 	Token    string
 	Verified bool // Plan was checked for this robot.
 	PlanHash string
+	Map      string
 }
 
 func store(path string, v any) error {
@@ -48,7 +49,7 @@ func load(path string) (profile, error) {
 	if err != nil {
 		return p, err
 	}
-	if json.Unmarshal(b, &p) != nil || p.ID == 0 {
+	if json.Unmarshal(b, &p) != nil || p.ID == 0 || p.Map != "" && (!filepath.IsLocal(p.Map) || filepath.Base(p.Map) != p.Map || len(p.Map) != 36) {
 		return profile{}, errors.New("Повреждён профиль устройства.")
 	}
 	_, err = miio.Parse(p.Token)

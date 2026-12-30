@@ -6,6 +6,7 @@
 <title>M40 Local</title>
 <link rel="stylesheet" href="/app.css">
 <script defer src="/app.js"></script>
+<script defer src="/panel.js"></script>
 </head>
 <body>
 <header><strong><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"/><circle cx="18" cy="12" r="4"/><path d="M5 22 Q18 32 31 22"/></svg>M40 Local</strong><span id="link">Подключение…</span></header>
@@ -39,21 +40,63 @@
 <section><div class="line"><h2>Настройки уборки</h2><button class="txt" id="reset">Сбросить</button></div>
 <form id="settings"><label>Режим<select id="mode"></select></label><label>Мощность<select id="power"></select></label><label>Влажность салфеток<select id="water"></select></label>
 <button id="apply" disabled>Применить</button></form>
-</section></div>
+</section>
+<section><details><summary>Сценарии и расписание</summary>
+<p id="clock"></p><div id="jobs"></div>
+<details><summary>Создать сценарий</summary>
+<label>Название<input id="jobName" maxlength="40" placeholder="Например, после завтрака"></label>
+<label>Что убрать<select id="jobKind"><option value="all">Всю квартиру</option><option value="rooms">Комнаты</option><option value="zones">Частые зоны</option></select></label>
+<div class="checks" id="targets"></div>
+<label class="check"><input type="checkbox" id="timed"> Запускать по расписанию</label>
+<div id="when" hidden><input aria-label="Время запуска" id="jobTime" type="time" value="10:00"><div class="checks" id="days"></div>
+<p>По часам сервера. Оставьте его включённым. Пропущенные запуски не повторяются.</p></div>
+<button id="addJob">Сохранить сценарий</button></details>
+</details></section>
+<section><details><summary>Статистика и расходники</summary><div id="totals"></div><button id="metrics" class="light">Прочитать с M40</button></details>
+<details><summary>История и ошибки</summary><div id="journal"></div></details></section>
+</div>
 <div class="stack">
 <section><div class="line"><h2>План квартиры</h2><small id="source">Снимок</small></div>
 <p id="guide"></p>
+<div id="tools" hidden>
+<select id="tool" aria-label="Инструмент">
+<option value="clean">Уборка зоны</option><option value="rooms">Уборка комнат</option>
+<optgroup label="Правки на сервере">
+<option value="zone">Сохранить частую зону</option><option value="outline">Убрать лишнюю территорию</option>
+<option value="keep">Оставить только выделенное</option>
+<option value="boundary">Изменить границу комнаты</option><option value="name">Назвать комнату</option>
+<option value="mirror">Скрыть отражение зеркала</option><option value="draft">Черновик ковра</option>
+</optgroup>
+<optgroup label="Изменения на M40">
+<option value="addcpt">Ковёр с подъёмом салфеток</option><option value="line">Виртуальная стена</option>
+<option value="rect">Запретная зона</option><option value="mop">Без влажной уборки</option>
+<option value="sendName">Отправить названия комнат</option>
+<option value="merge">Объединить комнаты</option><option value="split">Разделить комнату</option>
+</optgroup></select>
+<div id="rooms" class="checks"></div>
+<label id="labelBox" hidden>Название<input id="label" maxlength="40"></label>
+<p id="tip"></p></div>
+<label id="routeToggle" class="check" hidden><input type="checkbox" id="track" checked> Маршрут</label>
 <div id="board" hidden><img id="map" alt="Сохранённый план"><svg id="ink" preserveAspectRatio="none"></svg></div>
 <button id="verify" hidden>Сверить план</button>
 <div id="zones" hidden>
 <div id="saved"></div>
-<label>Проходы<select id="repeat"><option>1</option><option>2</option><option>3</option></select></label>
-<div class="row"><button id="clear" class="light">Снять выбор</button><button id="clean">Убрать зону</button></div>
+<div id="preview"></div>
+<label id="passes">Проходы<select id="repeat"><option>1</option><option>2</option><option>3</option></select></label>
+<div class="row"><button id="clear" class="light">Снять выбор</button><button id="clean">Убрать зону</button><button id="commit" hidden>Сохранить</button></div>
+<details><summary>Элементы и отмена правок</summary><div id="shapes"></div></details>
 </div>
 </section>
+<section><h2>Маршрут и новая карта</h2><p id="feed"></p>
+<button id="listen" class="light">Начать запись</button>
+<div id="scanBox" hidden><img id="scan" alt="Последний локальный снимок"><svg id="scanTrack" preserveAspectRatio="none"></svg></div>
+<details><summary>Построение карты</summary>
+<p>Подключите запись, освободите проходы и закройте зеркала у пола. Для старта нужен заряд от 30% и свободная станция. Остановите запись после возвращения, чтобы запросить итоговый кадр.</p>
+<div id="mapping"></div></details>
+<details><summary>Архив карт</summary><p>План из архива нужно сверить с действующей картой M40. Выбор на сервере не переключает этаж на роботе.</p><div id="archives"></div></details></section>
 <section><div class="line"><h2>Подключение</h2><button class="txt" id="reconnect">Настроить</button></div>
 <p id="device"></p><div class="line"><span id="stamp"></span><button id="refresh" class="txt">Обновить</button></div></section>
 </div></div>
 </main>
-<footer>M40 Local · Go · 0.1</footer>
+<footer>M40 Local · Go · 0.2</footer>
 </body></html>

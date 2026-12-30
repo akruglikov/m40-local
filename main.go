@@ -32,6 +32,9 @@ type app struct {
 	p              profile
 	last, search   time.Time
 	plan           *Plan
+	book           Book
+	bookErr        error
+	watch          observer
 }
 type input struct {
 	IP, Token, Action, Hash string
@@ -40,24 +43,59 @@ type input struct {
 	Settings                map[string]int
 	Rect                    [4]int
 	Repeat                  int
+	Points, Rooms           []int
+	Room                    int
+	Label, Kind             string
+	Index                   *int
+	Partial                 bool
+	Job                     Job
+	Revision                int
 }
 type view struct {
-	Paired bool
-	IP     string
-	ID     uint32
-	Error  string
-	State  *robot.State
-	Plan   *Plan
-	Ready  bool
+	Paired         bool
+	IP             string
+	ID             uint32
+	Error          string
+	State          *robot.State
+	Plan           *Plan
+	Ready          bool
+	Maps           []string
+	Current        string
+	Log            Book
+	Clock, Storage string
+	Stream         Stream
 }
 
 func (a *app) view(s *robot.State) view {
-	return view{Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.p.Verified && a.p.PlanHash == a.plan.Hash}
+	var problem string
+	if a.bookErr != nil {
+		problem = "Журнал недоступен. Расписание остановлено."
+	}
+	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
 }
 func (a *app) execute(path string, b input) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if path == "edit" || path == "preview" || path == "sync" || path == "action" && (b.Action == "areas" || b.Action == "rooms") {
+		if !a.view(nil).Ready || a.plan.Hash != b.Hash {
+			return nil, stale
+		}
+	}
 	switch path {
+	case "edit":
+		sc, err := a.plan.modify(b)
+		if err != nil {
+			return nil, err
+		}
+		return a.saveScene(sc)
+	case "preview":
+		return a.plan.preview(b.Rooms)
+	case "select":
+		return a.selectMap(b.Label)
+	case "schedule":
+		return a.schedule(b)
+	case "stream":
+		return a.stream(b)
 	case "discover":
 		return miio.Discover(), nil
 	case "pair":
@@ -77,17 +115,21 @@ func (a *app) execute(path string, b input) (any, error) {
 		}
 		if a.p.ID == p.ID {
 			p.PlanHash = a.p.PlanHash
+			p.Map = a.p.Map
 			p.Verified = a.p.Verified
 		}
 		if err = a.save(p); err != nil {
 			return nil, err
 		}
 		return a.view(&s), nil
-	case "state", "settings", "action", "verify-plan":
+	case "state", "settings", "action", "verify-plan", "metrics", "sync", "mapping", "scene":
 	default:
 		return nil, errors.New("Неизвестный запрос.")
 	}
 	if a.p.ID == 0 {
+		if path != "state" {
+			return nil, errors.New("Подключите M40.")
+		}
 		return a.view(nil), nil
 	}
 	c, err := a.open()
@@ -105,9 +147,15 @@ func (a *app) execute(path string, b input) (any, error) {
 		return nil, err
 	}
 	switch path {
+	case "metrics":
+		return robot.Metrics(c)
 	case "state":
+		a.observe(s)
 		return a.view(&s), nil
 	case "verify-plan":
+		if s.Values["status"] == 11 || s.Values["task"] == 5 {
+			return nil, errors.New("Дождитесь завершения построения карты.")
+		}
 		if a.plan == nil || b.Hash != a.plan.Hash || !a.plan.Usable {
 			return nil, errors.New("Невозможно подтвердить карту.")
 		}
@@ -124,9 +172,6 @@ func (a *app) execute(path string, b input) (any, error) {
 	}
 	var areas [][5]int
 	if path == "action" && b.Action == "areas" {
-		if !a.view(nil).Ready || a.plan.Hash != b.Hash {
-			return nil, errors.New("Сначала сверьте план.")
-		}
 		z, err := a.plan.area(b.Rect, b.Repeat)
 		if err != nil {
 			return nil, err
@@ -134,10 +179,29 @@ func (a *app) execute(path string, b input) (any, error) {
 		areas = append(areas, z)
 	}
 	a.last = time.Now()
-	if path == "settings" {
+	switch path {
+	case "sync":
+		return a.syncMap(c, s, b)
+	case "mapping":
+		return a.mapping(c, s, b)
+	case "scene":
+		j, e := a.find(b)
+		if e != nil {
+			return nil, e
+		}
+		b.Action = j.Label
+		err = a.launch(c, s, j)
+	case "settings":
 		err = robot.Settings(c, s, b.Settings)
-	} else {
-		err = robot.Act(c, s, b.Action, b.Task, areas)
+	default:
+		if b.Action == "rooms" {
+			err = a.plan.cleanRooms(c, s, b.Rooms, b.Partial)
+		} else {
+			err = robot.Act(c, s, b.Action, b.Task, areas)
+		}
+	}
+	if path != "settings" {
+		a.record(b.Action, err)
 	}
 	return map[string]bool{"ok": err == nil}, err
 }
@@ -151,7 +215,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/", "/app.js", "/app.css":
+	case "/", "/app.js", "/app.css", "/panel.js":
 		if r.Method != "GET" {
 			http.Error(w, "method", 405)
 			return
@@ -172,13 +236,25 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "origin", 403)
 		return
 	}
-	if r.URL.Path == "/api/plan" && a.plan != nil {
+	if r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
+		a.mu.Lock()
+		var data []byte
+		if r.URL.Path == "/api/plan" && a.plan != nil {
+			data = a.plan.png
+		} else if r.URL.Path == "/api/survey" {
+			data = a.watch.picture()
+		}
+		a.mu.Unlock()
+		if len(data) == 0 {
+			http.Error(w, "empty", 404)
+			return
+		}
 		w.Header().Set("Content-Type", "image/png")
-		w.Write(a.plan.png)
+		w.Write(data)
 		return
 	}
 	var b input
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&b) != nil || dec.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "body", 400)
@@ -239,7 +315,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	plan, err := readPlan(*dir)
+	plan, err := readPlan((&app{dir: *dir, p: p}).mapDir())
 	if err != nil {
 		fmt.Println("Карта недоступна:", err)
 	}
@@ -253,6 +329,9 @@ func run() error {
 		return err
 	}
 	a := &app{dir: *dir, p: p, plan: plan, key: base64.RawURLEncoding.EncodeToString(key[:]), host: l.Addr().String()}
+	a.initBook()
+	a.watch.load(a.dir)
+	go a.tick()
 	fmt.Printf("M40 Local • Данные: %s\nОткройте личную ссылку в браузере:\nhttp://%s/#%s\n", a.dir, a.host, a.key)
 	if !ap.Addr().IsLoopback() {
 		fmt.Println("Доступ по HTTP. Используйте только доверенную сеть.")
