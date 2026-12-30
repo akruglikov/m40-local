@@ -12,7 +12,19 @@ type Found struct {
 	ID uint32
 }
 
+// Set once before starting the embedded server. Android supplies the Wi-Fi
+// interface through ConnectivityManager, including on networks without WAN.
+var phoneNetwork *netip.Prefix
+
+func SetPhoneNetwork(p netip.Prefix)      { phoneNetwork = &p }
+func Broadcast(p netip.Prefix) netip.Addr { return broadcast(p) }
 func networks() []netip.Prefix {
+	if phoneNetwork != nil {
+		if !phoneNetwork.IsValid() {
+			return nil
+		}
+		return []netip.Prefix{*phoneNetwork}
+	}
 	var out []netip.Prefix
 	list, _ := net.Interfaces()
 	for _, i := range list {

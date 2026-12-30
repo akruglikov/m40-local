@@ -26,9 +26,11 @@ type snapshot struct {
 	Image  []byte
 }
 type observer struct {
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	snap   snapshot
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	release context.CancelFunc
+	done    chan struct{}
+	snap    snapshot
 }
 
 func (o *observer) load(dir string) {
@@ -48,6 +50,23 @@ func (o *observer) stop() {
 		o.cancel()
 	}
 }
+
+// On application exit release the robot's subscription immediately, without
+// waiting for the normal final-frame and missing-frame requests.
+func (o *observer) shutdown() {
+	o.mu.Lock()
+	done := o.done
+	if o.release != nil {
+		o.release()
+	}
+	o.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
 func (a *app) stream(b input) (any, error) {
 	o := &a.watch
 	if b.Action == "stop" {
@@ -64,13 +83,18 @@ func (a *app) stream(b input) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 	o.mu.Lock()
 	o.cancel = cancel
+	sub, release := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	o.release = release
+	o.done = done
 	o.snap.Stream.Active = true
 	o.snap.Stream.Message = "Ожидаем подписку M40"
 	o.mu.Unlock()
-	go o.listen(ctx, c, a.p, a.dir)
+	p, dir := a.p, a.dir
+	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir) }()
 	return true, nil
 }
-func (o *observer) listen(ctx context.Context, c *miio.Client, p profile, dir string) {
+func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string) {
 	defer c.Close()
 	var scan capture
 	var lastSaved string
@@ -100,8 +124,6 @@ func (o *observer) listen(ctx context.Context, c *miio.Client, p profile, dir st
 	ready := make(chan struct{})
 	events := make(chan string, 32)
 	stopped := make(chan error, 1)
-	sub, release := context.WithCancel(context.Background())
-	defer release()
 	go func() {
 		stopped <- c.Listen(sub, func() {
 			o.mu.Lock()
@@ -187,6 +209,7 @@ listening:
 	defer o.mu.Unlock()
 	o.cancel()
 	o.cancel = nil
+	o.release = nil
 	st := &o.snap.Stream
 	st.Active = false
 	st.Connected = false

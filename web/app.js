@@ -7,7 +7,15 @@ const options={mode:['Сухая','Влажная','Сухая и влажная
 const text=(id,t)=>$(id).textContent=t
 const show=(id,on)=>$(id).hidden=!on
 const key=location.hash.slice(1)||sessionStorage.getItem('m40')
-if(location.hash){history.replaceState(null,'','/');sessionStorage.setItem('m40',key)}
+const mobileRole=new URLSearchParams(location.search).get('role')
+if(mobileRole==='direct'||mobileRole==='server'){
+ show('modeMenu',true)
+ text('modeMenu',(mobileRole==='direct'?'Телефон':'Домашний сервер')+' · Сменить режим')
+ $('modeMenu').onclick=()=>location.replace('/phone.html?choose#'+key)
+ if(mobileRole==='direct')$('timed').parentElement.hidden=true
+ else show('reconnect',false)
+}
+if(location.hash){history.replaceState(null,'',location.pathname+location.search);sessionStorage.setItem('m40',key)}
 let profile={},busy=false,timer,setup=false,chosen=null,dirty=false,points=[],loaded=null
 function note(t='',ok=false){text('notice',t);$('notice').className=ok?'ok':'';show('notice',!!t)}
 async function api(path,data={}){
@@ -65,7 +73,7 @@ async function renderPlan(){
  const p=profile.Plan
  show('tools',p&&profile.Ready);show('source',p);show('board',p);show('zones',p&&profile.Ready)
  show('verify',p?.Usable&&!profile.Ready)
- if(!p){text('guide','Чтобы перенести план из версии 1.6, скопируйте plan.png и edits.json из одной резервной копии в каталог данных и перезапустите сервер.');return}
+ if(!p){text('guide',mobileRole==='direct'?'Откройте раздел построения карты. Не закрывайте приложение во время записи.':'Чтобы перенести план из версии 1.6, скопируйте plan.png и edits.json из одной резервной копии в каталог данных и перезапустите сервер.');return}
  text('guide',!p.Usable?'Только просмотр. Нет подтверждённых координат для этого снимка.':!profile.Ready?'Сверьте этаж, границы и положение базы перед уборкой по координатам.':'Коснитесь двух противоположных углов зоны или выберите сохранённую зону.')
  if(loaded!==p.Hash){
  points=[];setupEditor(p)
@@ -109,6 +117,7 @@ $('reset').onclick=restore
 async function render(p){
  profile=p
  text('link',!p.Paired?'Настройка':p.Error?'Нет связи':'В сети')
+ if(!p.Paired&&mobileRole==='server'){show('dashboard',false);note('Подключите M40 на домашнем сервере.');return}
  connectForm(!p.Paired)
  if(!p.Paired)return
  const s=p.State,v=s?.Values||{}

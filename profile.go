@@ -40,7 +40,8 @@ func store(path string, v any) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-func load(path string) (profile, error) {
+func load(path string) (profile, error) { return loadProfile(path, nil) }
+func loadProfile(path string, ph *phone) (profile, error) {
 	var p profile
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -51,6 +52,13 @@ func load(path string) (profile, error) {
 	}
 	if json.Unmarshal(b, &p) != nil || p.ID == 0 || p.Map != "" && (!filepath.IsLocal(p.Map) || filepath.Base(p.Map) != p.Map || len(p.Map) != 36) {
 		return profile{}, errors.New("Повреждён профиль устройства.")
+	}
+	if ph != nil {
+		raw, e := unseal(ph.box, "robot", p.Token)
+		if e != nil {
+			return profile{}, e
+		}
+		p.Token = string(raw)
 	}
 	_, err = miio.Parse(p.Token)
 	return p, err
@@ -81,7 +89,15 @@ func checked(ip, token string, id uint32) (profile, robot.State, error) {
 	return profile{IP: ip, ID: c.ID, Token: token}, s, err
 }
 func (a *app) save(p profile) error {
-	if err := store(filepath.Join(a.dir, "profile.json"), p); err != nil {
+	disk := p
+	if a.phone != nil {
+		v, e := seal(a.phone.box, "robot", []byte(p.Token))
+		if e != nil {
+			return e
+		}
+		disk.Token = v
+	}
+	if err := store(filepath.Join(a.dir, "profile.json"), disk); err != nil {
 		return errors.New("Не удалось записать профиль. Проверьте права на каталог данных.")
 	}
 	a.p = p

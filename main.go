@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -27,6 +28,7 @@ import (
 var ui embed.FS
 
 type app struct {
+	phone          *phone
 	mu             sync.Mutex
 	dir, host, key string
 	p              profile
@@ -215,7 +217,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/", "/app.js", "/app.css", "/panel.js":
+	case "/", "/app.js", "/app.css", "/panel.js", "/phone.js", "/phone.html":
 		if r.Method != "GET" {
 			http.Error(w, "method", 405)
 			return
@@ -234,6 +236,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Origin") != "http://"+a.host || !strings.HasPrefix(r.URL.Path, "/api/") {
 		http.Error(w, "origin", 403)
+		return
+	}
+	if a.phone != nil && a.phone.route(a, w, r) {
 		return
 	}
 	if r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
@@ -274,7 +279,13 @@ func run() error {
 	discover := flag.Bool("discover", false, "Discover local miIO devices and exit")
 	check := flag.String("check", "", "Read-only status check of IP using token on stdin, no files written")
 	pair := flag.String("pair", "", "Pair IP using token on stdin and exit")
+	phoneMode := flag.Bool("phone", false, "Embedded Android UI")
+	wifi := flag.String("wifi", "", "Android Wi-Fi IPv4/prefix")
+	mobile := flag.String("mobile", "", "Enable Android API on a private IPv4:port")
 	flag.Parse()
+	if *phoneMode && (*mobile != "" || *pair != "" || *discover || *check != "" || *dir == "") {
+		return errors.New("Invalid Android options")
+	}
 	if *discover {
 		return json.NewEncoder(os.Stdout).Encode(miio.Discover())
 	}
@@ -311,7 +322,18 @@ func run() error {
 	if err = prepare(dir); err != nil {
 		return err
 	}
-	p, err := load(filepath.Join(*dir, "profile.json"))
+	var ph *phone
+	var life *bufio.Reader
+	if *phoneMode {
+		if !ap.Addr().IsLoopback() {
+			return errors.New("Android requires loopback")
+		}
+		ph, life, err = startPhone(*dir, *wifi)
+		if err != nil {
+			return err
+		}
+	}
+	p, err := loadProfile(filepath.Join(*dir, "profile.json"), ph)
 	if err != nil {
 		return err
 	}
@@ -328,16 +350,34 @@ func run() error {
 	if _, err = rand.Read(key[:]); err != nil {
 		return err
 	}
-	a := &app{dir: *dir, p: p, plan: plan, key: base64.RawURLEncoding.EncodeToString(key[:]), host: l.Addr().String()}
+	a := &app{dir: *dir, p: p, phone: ph, plan: plan, key: base64.RawURLEncoding.EncodeToString(key[:]), host: l.Addr().String()}
 	a.initBook()
 	a.watch.load(a.dir)
-	go a.tick()
-	fmt.Printf("M40 Local • Данные: %s\nОткройте личную ссылку в браузере:\nhttp://%s/#%s\n", a.dir, a.host, a.key)
+	if *mobile != "" {
+		stop, err := a.mobileServer(*mobile)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
+	if ph == nil {
+		go a.tick()
+		fmt.Printf("M40 Local • Данные: %s\nОткройте личную ссылку в браузере:\nhttp://%s/#%s\n", a.dir, a.host, a.key)
+	} else {
+		fmt.Printf("M40_URL http://%s/phone.html#%s\n", a.host, a.key)
+	}
 	if !ap.Addr().IsLoopback() {
 		fmt.Println("Доступ по HTTP. Используйте только доверенную сеть.")
 	}
 	srv := http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 8192}
-	return srv.Serve(l)
+	if ph != nil {
+		go func() { life.ReadByte(); a.watch.shutdown(); srv.Close() }()
+	}
+	err = srv.Serve(l)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
 func prepare(dir *string) error {
 	if *dir == "" {

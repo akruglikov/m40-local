@@ -13,3 +13,9 @@
 *.iv
 token
 web-secret
+*.apk
+*.idsig
+*.p12
+*.keystore
+*.jks
+*.aab
