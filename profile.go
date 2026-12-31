@@ -13,6 +13,13 @@ import (
 	"github.com/akruglikov/m40-local/internal/robot"
 )
 
+var errProfileBusy = errors.New("Профиль уже открыт. Используйте работающий сервер M40 Local или остановите его перед повторным запуском.")
+
+// Keep a stable inode. Unlinking a lock file can let a second owner in.
+func lockProfile(dir string) (*os.File, error) {
+	return lockFile(filepath.Join(dir, ".m40.lock"))
+}
+
 type profile struct {
 	IP       string
 	ID       uint32

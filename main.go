@@ -334,6 +334,11 @@ func run() error {
 		if err = prepare(dir); err != nil {
 			return err
 		}
+		lock, err := lockProfile(*dir)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 		p, err := load(filepath.Join(*dir, "profile.json"))
 		if err != nil {
 			return err
@@ -352,6 +357,11 @@ func run() error {
 	if err = prepare(dir); err != nil {
 		return err
 	}
+	lock, err := lockProfile(*dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	var ph *phone
 	var life *bufio.Reader
 	if *phoneMode {
