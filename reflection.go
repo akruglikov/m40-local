@@ -165,7 +165,9 @@ func (a *app) reflection(b input) (any, error) {
 		return reflectionView{Preview: m}, nil
 	}
 	var f savedFrame
-	if b.Label == "route" {
+	if b.Label == "assembly" {
+		f = savedFrame{Image: a.watch.assembled().Image}
+	} else if b.Label == "route" {
 		a.watch.mu.Lock()
 		s := a.watch.snap
 		a.watch.mu.Unlock()

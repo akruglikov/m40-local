@@ -131,8 +131,19 @@
 </div>
 <div class="stack">
 <section id="build"><h2>Построение карты</h2>
+<button id="assemble">Собрать карту из фрагментов</button>
+<p id="assembleHelp">Только сохранённые снимки. Без выезда.</p>
+<button class="light" id="assemblyOpen" hidden>Открыть сборку</button>
+<p id="assemblyNote" hidden></p>
 <p id="surveyState" role="status"></p>
 <button class="light" id="surveyOpen" hidden></button>
+<p id="seriesState" role="status" hidden></p>
+<button id="cancelSeries" class="light" hidden>Отменить следующие объезды</button>
+<div id="seriesSetup">
+<p>Если данных мало, выберите число объездов. M40 будет выезжать повторно до получения цельной карты или достижения лимита.</p>
+<label id="extendRow" hidden><input type="checkbox" id="extend"> Дополнить предыдущую сборку</label>
+<label>Максимум новых объездов<select id="passLimit"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+</div>
 <p id="why"></p><div id="mapping"></div>
 <p id="prep">Старый план останется на сервере. Освободите проходы и закройте зеркала на высоте лидара. После объезда проверьте результат здесь.</p>
 </section>
@@ -184,5 +195,5 @@
 <section><h2>История и ошибки</h2><div id="journal"></div></section>
 </div></div>
 </main>
-<footer>M40 Local · Go · 0.4.4</footer>
+<footer>M40 Local · Go · 0.4.5</footer>
 </body></html>

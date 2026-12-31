@@ -125,6 +125,8 @@ func (t tile) render(saved, partial bool) ([]byte, geo, []byte, error) {
 	for i := range pal {
 		c := uint32(0x72cabc)
 		switch {
+		case !saved && i == 3:
+			c = 0xb3ddd9
 		case i == 0:
 			c = 0xf7faf9
 		case saved && i&128 != 0 || !saved && (i == 2 || i == 250):
@@ -159,6 +161,8 @@ type trace struct {
 	Gap             bool
 }
 type capture struct {
+	obs                         map[int]observation
+	samples                     int
 	started                     bool
 	session, latest, base, size int
 	retired                     map[int]bool
@@ -208,6 +212,14 @@ func (c *capture) accept(f frame) bool {
 	}
 	if i >= c.base && !c.canvas.add(f.tile) {
 		c.unaligned = true
+	}
+	if len(f.grid) > 0 && c.samples < 500000 && !c.key {
+		if c.obs == nil {
+			c.obs = map[int]observation{}
+		}
+		o := observeTile(f)
+		c.obs[i] = o
+		c.samples += len(o.ends)
 	}
 	c.seen[i] = f.kind
 	c.latest = max(c.latest, i)

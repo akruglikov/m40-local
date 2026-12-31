@@ -139,6 +139,11 @@ func (c *Client) Listen(ctx context.Context, ready func(), frame func(string)) e
 	}()
 	for ctx.Err() == nil {
 		s, e := f.check()
+		// A lost reply to the heartbeat is not proof of lost ownership.
+		// Keep receiving events, but never take over another subscriber.
+		for retry := 0; e != nil && retry < 2 && ctx.Err() == nil; retry++ {
+			s, e = f.check()
+		}
 		if e != nil || s != own {
 			return noEvents
 		}

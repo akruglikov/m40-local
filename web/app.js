@@ -21,7 +21,7 @@ function note(t='',ok=false){text('notice',t);$('notice').className=ok?'ok':'';s
 async function api(path,data={}){
  const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(data),signal:AbortSignal.timeout(33000)})
  if(r.status===401){sessionStorage.removeItem('m40');show('login',true);show('dashboard',false);show('setup',false);text('link','Нет доступа');throw Error('Откройте ссылку из окна сервера.')}
- if(path==='plan'||path==='survey'||path==='frame'){
+ if(path==='assembly'||path==='plan'||path==='survey'||path==='frame'){
   if(!r.ok)throw Error(tr('Снимок недоступен. Обновите список.'))
   return r.blob()
  }
@@ -153,7 +153,7 @@ async function run(fn,auto=false){
  }else note(err.message)
  }finally{
  busy=false;buttons()
- if(!setup&&$('login').hidden)timer=setTimeout(()=>refresh(true),profile.Stream?.Active?3000:profile.State?.Values.task?6000:15000)
+ if(!setup&&$('login').hidden)timer=setTimeout(()=>refresh(true),profile.Stream?.Active||profile.Series?.Running?3000:profile.State?.Values.task?6000:15000)
  }
 }
 function refresh(auto=false){return run(async()=>render(await api('state')),auto)}

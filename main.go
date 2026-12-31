@@ -40,8 +40,11 @@ type app struct {
 	book           Book
 	bookErr        error
 	watch          observer
+	series         *Series
 }
 type input struct {
+	Extend                  bool
+	series                  *Series
 	IP, Token, Action, Hash string
 	ID                      uint32
 	Task                    int
@@ -57,6 +60,8 @@ type input struct {
 	Revision                int
 }
 type view struct {
+	Series         Series
+	Assembly       Assembly
 	Paired         bool
 	IP             string
 	ID             uint32
@@ -78,7 +83,11 @@ func (a *app) view(s *robot.State) view {
 	if a.bookErr != nil {
 		problem = "Журнал недоступен. Расписание остановлено."
 	}
-	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Weekday: (int(time.Now().Weekday()) + 6) % 7, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Frame: a.watch.latest().Stream, Shots: a.watch.gallery.list(), Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
+	var series Series
+	if a.series != nil {
+		series = *a.series
+	}
+	return view{Series: series, Assembly: a.watch.assembled().Assembly, Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Weekday: (int(time.Now().Weekday()) + 6) % 7, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Frame: a.watch.latest().Stream, Shots: a.watch.gallery.list(), Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
 }
 func (a *app) execute(path string, b input) (any, error) {
 	return a.dispatch(context.Background(), path, b)
@@ -90,6 +99,29 @@ func (a *app) dispatch(ctx context.Context, path string, b input) (any, error) {
 	defer a.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if path == "mapping" && b.Action == "survey" {
+		if b.Extend {
+			n := a.watch.assembled().Passes
+			if n < 1 || max(b.Repeat, 1) > 5-n {
+				return nil, errors.New("В сборке может быть до пяти объездов.")
+			}
+		}
+		if b.Repeat < 0 || b.Repeat > 5 {
+			return nil, errors.New("Допустимо от одного до пяти объездов.")
+		}
+		if b.series != nil {
+			if a.series != b.series || !a.series.Running || a.series.Attempt >= a.series.Limit {
+				return nil, errStopped
+			}
+		} else if a.series != nil && a.series.Running {
+			return nil, errBusy
+		}
+	} else if priority(path, b.Action) || path == "stream" || path == "pair" || path == "action" || path == "cancel-series" || path == "scene" {
+		a.endSeries("Повторы отменены.")
+		if path == "cancel-series" {
+			return true, nil
+		}
 	}
 	if path == "edit" && (a.plan == nil || !a.plan.Editable || a.plan.Hash != b.Hash || (!a.plan.Pending && !a.view(nil).Ready)) {
 		return nil, stale
@@ -108,6 +140,11 @@ func (a *app) dispatch(ctx context.Context, path string, b input) (any, error) {
 		return a.saveScene(sc)
 	case "preview":
 		return a.plan.preview(b.Rooms)
+	case "assemble":
+		if a.series != nil && a.series.Running {
+			return nil, errBusy
+		}
+		return a.watch.fromGallery(a.dir)
 	case "reflection":
 		return a.reflection(b)
 	case "quick-preview":
@@ -280,7 +317,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.phone != nil && a.phone.route(a, w, r) {
 		return
 	}
-	if r.URL.Path == "/api/frame" || r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
+	if r.URL.Path == "/api/assembly" || r.URL.Path == "/api/frame" || r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
 		var selector struct{ Label string }
 		if r.URL.Path == "/api/frame" && r.ContentLength != 0 {
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&selector); err != nil {
@@ -290,7 +327,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		var data []byte
-		if r.URL.Path == "/api/plan" && a.plan != nil {
+		if r.URL.Path == "/api/assembly" {
+			data = a.watch.assembled().Image
+		} else if r.URL.Path == "/api/plan" && a.plan != nil {
 			data = a.plan.png
 		} else if r.URL.Path == "/api/survey" {
 			data = a.watch.picture()

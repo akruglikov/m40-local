@@ -29,17 +29,22 @@ type snapshot struct {
 	Image  []byte
 }
 type observer struct {
-	gallery gallery
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	release context.CancelFunc
-	done    chan struct{}
-	snap    snapshot
-	shot    snapshot
-	ready   chan struct{}
+	extendNext bool
+	mosaic     mosaic
+	combined   tile
+	outcome    string
+	gallery    gallery
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	release    context.CancelFunc
+	done       chan struct{}
+	snap       snapshot
+	shot       snapshot
+	ready      chan struct{}
 }
 
 func (o *observer) load(dir string) {
+	o.loadMosaic(dir)
 	data, err := os.ReadFile(filepath.Join(dir, "route.json"))
 	if err == nil {
 		json.Unmarshal(data, &o.snap)
@@ -101,6 +106,8 @@ func (a *app) startStream(b input, survey bool) (any, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	o.mu.Lock()
+	o.outcome = ""
+	o.extendNext = b.Extend
 	o.cancel = cancel
 	sub, release := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -121,11 +128,11 @@ func (a *app) startStream(b input, survey bool) (any, error) {
 	go func() {
 		defer close(done)
 		defer release()
-		o.listen(ctx, sub, release, c, p, dir, single, survey, previous)
+		o.listen(ctx, sub, release, c, p, dir, single, survey, previous, b.Extend)
 	}()
 	return true, nil
 }
-func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single, survey bool, previous snapshot) {
+func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single, survey bool, previous snapshot, more bool) {
 	defer c.Close()
 	var scan capture
 	var lastSaved, archived string
@@ -225,6 +232,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 	monitor := time.NewTicker(12 * time.Second)
 	defer monitor.Stop()
 	home := returnWatch{}
+	returned, interrupted := false, false
 	stop := ctx.Done()
 	connected := false
 	var grace <-chan time.Time
@@ -254,11 +262,22 @@ listening:
 		case <-monitor.C:
 			if stop != nil && o.status().Auto {
 				d, e := connect(p.IP, p.Token, p.ID)
+				if e != nil {
+					interrupted = true
+				}
 				if e == nil {
 					s, e := robot.Read(d)
 					d.Close()
-					if e == nil && home.finished(s) {
-						o.stop()
+					if e == nil {
+						if len(s.Issues) > 0 || s.Values["status"] == 3 || s.Values["fault"] != 0 {
+							interrupted = true
+						}
+						if home.finished(s) {
+							returned = home.away && robot.CanSurvey(s)
+							o.stop()
+						}
+					} else {
+						interrupted = true
 					}
 				}
 			}
@@ -360,7 +379,34 @@ listening:
 		st.Message = saveErr.Error()
 	}
 	if !single && scan.started {
-		store(filepath.Join(dir, "route.json"), o.snap)
+		if e := store(filepath.Join(dir, "route.json"), o.snap); e != nil {
+			saveErr = e
+		}
+	}
+	if survey {
+		switch {
+		case archived != "":
+			o.outcome = "План с комнатами получен."
+		case !returned || err != nil || saveErr != nil:
+			o.outcome = "Повтор отменён. Проверьте состояние M40 и связь."
+		case interrupted:
+			o.outcome = "Повторы отменены из-за паузы или потери связи."
+		case !scan.started || scan.unaligned || len(scan.points) < 5 || len(scan.canvas.grid) == 0:
+			st.Message = "Недостаточно данных для совмещения."
+		default:
+			complete := scan.key && st.Missing == 0
+			switch {
+			case o.assemble(dir, &scan, more && !complete):
+				o.extendNext = true
+				if complete {
+					o.outcome = "Получено цельное изображение карты."
+				}
+			case more && !complete:
+				st.Message = "Объезды не удалось совместить. Предыдущая сборка сохранена."
+			default:
+				o.outcome = "Не удалось сохранить сборку."
+			}
+		}
 	}
 }
 
@@ -389,7 +435,7 @@ func (a *app) mapping(ctx context.Context, c robot.Device, s robot.State, b inpu
 		if current.Active || current.Finishing {
 			return nil, errors.New("Дождитесь завершения записи.")
 		}
-		if _, e := a.startStream(input{Action: "start"}, true); e != nil {
+		if _, e := a.startStream(input{Action: "start", series: b.series, Extend: b.Extend}, true); e != nil {
 			return nil, e
 		}
 		owned = true
@@ -439,5 +485,8 @@ func (a *app) mapping(ctx context.Context, c robot.Device, s robot.State, b inpu
 		a.watch.mu.Unlock()
 	}
 	a.record(b.Action, err)
+	if owned && err == nil {
+		a.followSurvey(b)
+	}
 	return err == nil, err
 }

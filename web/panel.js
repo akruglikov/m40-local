@@ -452,10 +452,45 @@ $('glassInk').onclick=e=>{
  if(glassPoints.length===6)glassAction('preview')
 }
 $('glassSave').onclick=()=>{if(glassView?.Preview&&glassPoints.length===6)glassAction('add')}
+$('assemble').onclick=()=>run(async()=>{
+ if(profile.Assembly?.Passes&&!confirm(tr('Заменить предыдущую сборку снимками из галереи?')))return
+ const m=await api('assemble')
+ await render(await api('state'))
+ $('extend').checked=m.Passes<5
+ passLimit(m.Passes)
+ if(!m.Added)note('Снимки совпадают по охвату. Чтобы получить новые данные, запустите объезд.')
+ $('assemblyOpen').click()
+})
+$('cancelSeries').onclick=()=>change('cancel-series',{})
+$('assemblyOpen').onclick=()=>{
+ showViewer('Карта из фрагментов',$('assemblyNote').textContent)
+ show('shotNav',false)
+ viewerImage('assembly')
+}
+function passLimit(n){
+ const limit=$('extend').checked?5-n:5
+ for(const option of $('passLimit').options)option.disabled=Number(option.value)>limit
+ if(Number($('passLimit').value)>limit)$('passLimit').value=String(limit)
+}
 function surveyResult(p){
+ const r=p.Series||{},m=p.Assembly||{},n=m.Passes||0
+ $('assemble').disabled=!!p.Stream.Active||!!r.Running
+ show('assemblyOpen',n>0);show('assemblyNote',n>0)
+ if(n){
+  text('assemblyOpen',tr('Карта из фрагментов')+' · '+m.Fragments+' · '+m.Updated)
+  text('assemblyNote',tr('Объезд')+' · '+n+'. '+(m.Added?'Добавлено ячеек · '+m.Added+'. ':'')+tr('Светлым отмечены предположительные участки. Только просмотр, без границ комнат M40.'))
+ }
+ show('extendRow',n>0&&n<5)
+ if(n===5||!n)$('extend').checked=false
+ $('extend').onchange=()=>passLimit(n)
+ passLimit(n)
+ show('seriesSetup',!p.Stream.Active&&!r.Running)
+ show('seriesState',!!r.Attempt)
+ text('seriesState',tr('Объезд')+' '+r.Attempt+' / '+r.Limit+' · '+tr(r.Message||''))
+ show('cancelSeries',!!r.Running&&r.Attempt<r.Limit)
  const s=p.Stream,active=s.Active&&!s.Single
  const saved=s.Archived&&p.Maps?.includes(s.Archived)
- const title=s.SurveyEmpty?'M40 не прислал кадры нового объезда. Сохранена предыдущая запись.':saved?'Получен план M40. Откройте его для сверки.':active&&s.Survey?'Идёт построение карты':s.Image&&s.Partial?'Получен только фрагмент. Полного плана с комнатами нет.':s.Image?'Есть изображение карты без подтверждённых комнат.':''
+ const title=s.SurveyEmpty?'M40 не прислал кадры нового объезда. Сохранена предыдущая запись.':saved?'Получен план M40. Откройте его для сверки.':active&&s.Survey?'Идёт построение карты':s.Image&&s.Partial?(n?'Последняя запись':'Получен только фрагмент. Полного плана с комнатами нет.'):s.Image?'Есть изображение карты без подтверждённых комнат.':''
  const progress=active&&s.Survey&&!saved?(s.Keyframe?'Получен базовый кадр':'Ждём базовый кадр'):''
  text('surveyState',s.SurveyEmpty?title:title?[tr(title),tr(progress),tr('Кадры')+' · '+s.Frames,tr('Пропуски')+' · '+s.Missing].filter(Boolean).join(' · '):'')
  show('surveyOpen',!s.SurveyEmpty&&(!!saved||!!s.Image))
@@ -499,8 +534,8 @@ async function viewerImage(path,body={}){
   await $('scan').decode()
   if(version!==viewerVersion)return false
   show('scan',true)
-  if(path==='frame'||path==='survey'&&!profile.Stream.Active){
-   glassLabel=path==='survey'?'route':body.Label
+  if(path==='assembly'||path==='frame'||path==='survey'&&!profile.Stream.Active){
+   glassLabel=path==='assembly'?'assembly':path==='survey'?'route':body.Label
    glassAction('view')
   }
   return true
@@ -588,9 +623,12 @@ async function panel(p){
  show('prep',!active&&!paused)
  for(const Action of active?['pauseMap','finishMap']:paused?['resumeMap','finishMap']:['survey']){
   choice('mapping',commandNames[Action],()=>{
-   if(confirm(tr(commandNames[Action])+(Action==='survey'?'? '+tr('M40 начнёт новый объезд. Карта робота может измениться. Прежний план сохранится на сервере.'):'?')))change('mapping',{Action})
+   const Repeat=Number($('passLimit').value),Extend=$('extend').checked
+   if(Action==='survey'){
+    if(confirm(tr('Максимум новых объездов')+' · '+Repeat+'\n'+tr('M40 начнёт новый объезд. Карта робота может измениться. Прежний план сохранится на сервере.')+(Repeat>1?'\n'+tr('После возврата M40 может выехать снова автоматически.'):'')+'\n'+tr('Пересоздать карту')+'?'))change('mapping',{Action,Repeat,Extend})
+   }else if(confirm(tr(commandNames[Action])+'?'))change('mapping',{Action})
   })
-  if(Action==='survey')$('mapping').lastChild.disabled=!!why
+  if(Action==='survey')$('mapping').lastChild.disabled=!!why||!!p.Series?.Running
  }
  text('archives',p.Maps?.length?'':'Сохранённых планов пока нет.')
  for(const Label of p.Maps||[]){
