@@ -108,6 +108,8 @@ func (a *app) dispatch(ctx context.Context, path string, b input) (any, error) {
 		return a.saveScene(sc)
 	case "preview":
 		return a.plan.preview(b.Rooms)
+	case "reflection":
+		return a.reflection(b)
 	case "quick-preview":
 		// No device access or verification changes, even on a pending map.
 		if a.plan == nil || a.plan.Hash != b.Hash || !a.plan.Editable {

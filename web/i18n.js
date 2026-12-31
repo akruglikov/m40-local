@@ -61,6 +61,23 @@
 Уборка зоны|Clean a zone|区域清扫|क्षेत्र साफ़ करें|Limpiar zona|تنظيف منطقة|Nettoyer une zone|এলাকা পরিষ্কার|Limpar zona|Zone reinigen|Bersihkan zona
 План квартиры|Floor plan|户型图|घर का नक्शा|Plano|مخطط المنزل|Plan du logement|বাড়ির নকশা|Planta|Grundriss|Denah
 Построение карты|Mapping|建图|नक्शा बनाना|Mapeo|رسم الخريطة|Cartographie|মানচিত্র তৈরি|Mapeamento|Kartierung|Pemetaan
+Пересоздать карту|Rebuild map|重新建图|नक्शा फिर बनाएं|Rehacer mapa|إعادة إنشاء الخريطة|Refaire la carte|আবার ম্যাপ তৈরি করুন|Refazer mapa|Karte neu erstellen|Buat ulang peta
+Открыть сохранённый план|Open saved map|打开已保存的地图|सहेजा नक्शा खोलें|Abrir mapa guardado|فتح الخريطة المحفوظة|Ouvrir le plan enregistré|সংরক্ষিত ম্যাপ খুলুন|Abrir mapa salvo|Gespeicherte Karte öffnen|Buka peta tersimpan
+Сохранённый план|Saved map|已保存的地图|सहेजा नक्शा|Mapa guardado|الخريطة المحفوظة|Plan enregistré|সংরক্ষিত ম্যাপ|Mapa salvo|Gespeicherte Karte|Peta tersimpan
+Линия зеркала|Mirror line|镜面线|शीशे की रेखा|Línea del espejo|خط المرآة|Ligne du miroir|আয়নার রেখা|Linha do espelho|Spiegellinie|Garis cermin
+Скрыть отражение|Hide reflection|隐藏反射|प्रतिबिंब छिपाएँ|Ocultar reflejo|إخفاء الانعكاس|Masquer le reflet|প্রতিফলন লুকান|Ocultar reflexo|Spiegelung ausblenden|Sembunyikan pantulan
+Удалить линию|Remove line|删除线|रेखा हटाएँ|Quitar línea|حذف الخط|Supprimer la ligne|রেখা মুছুন|Excluir linha|Linie löschen|Hapus garis
+Отмена|Cancel|取消|रद्द करें|Cancelar|إلغاء|Annuler|বাতিল|Cancelar|Abbrechen|Batal
+Кадры|Frames|帧数|फ़्रेम|Fotogramas|الإطارات|Images|ফ্রেম|Quadros|Bilder|Bingkai
+Пропуски|Missing|缺失|छूटे|Perdidos|مفقود|Manquantes|অনুপস্থিত|Ausentes|Fehlend|Hilang
+Посмотреть фрагмент|View fragment|查看片段|हिस्सा देखें|Ver fragmento|عرض الجزء|Voir le fragment|অংশ দেখুন|Ver fragmento|Fragment anzeigen|Lihat bagian
+Открыть план|Open map|打开地图|नक्शा खोलें|Abrir mapa|فتح الخريطة|Ouvrir le plan|ম্যাপ খুলুন|Abrir mapa|Karte öffnen|Buka peta
+Открыть снимок|Open snapshot|打开快照|स्नैपशॉट खोलें|Abrir captura|فتح اللقطة|Ouvrir la capture|ছবি খুলুন|Abrir captura|Bild öffnen|Buka gambar
+Укажите первый край зеркала.|Tap the first edge of the mirror.|点按镜子的一端。|शीशे का पहला किनारा चुनें।|Toca un extremo del espejo.|اضغط على طرف المرآة الأول.|Touchez un bord du miroir.|আয়নার প্রথম প্রান্তে চাপুন।|Toque em uma ponta do espelho.|Erste Spiegelkante antippen.|Ketuk tepi pertama cermin.
+Укажите второй край зеркала.|Tap the other edge.|点按镜子的另一端。|दूसरा किनारा चुनें।|Toca el otro extremo.|اضغط على الطرف الآخر.|Touchez l’autre bord.|অন্য প্রান্তে চাপুন।|Toque na outra ponta.|Zweite Spiegelkante antippen.|Ketuk tepi lainnya.
+Коснитесь отражения за линией.|Tap the reflection beyond the line.|点按线后方的反射。|रेखा के पार प्रतिबिंब चुनें।|Toca el reflejo tras la línea.|اضغط على الانعكاس خلف الخط.|Touchez le reflet derrière la ligne.|রেখার ওপারে প্রতিফলনে চাপুন।|Toque no reflexo atrás da linha.|Spiegelung hinter der Linie antippen.|Ketuk pantulan di balik garis.
+Красным показана область, которая будет скрыта.|The red area will be hidden.|红色区域将被隐藏。|लाल क्षेत्र छिप जाएगा।|Se ocultará la zona roja.|سيتم إخفاء المنطقة الحمراء.|La zone rouge sera masquée.|লাল অংশ লুকানো হবে।|A área vermelha será ocultada.|Der rote Bereich wird ausgeblendet.|Area merah akan disembunyikan.
+Получен только фрагмент. Полного плана с комнатами нет.|Only a fragment arrived. No complete room map is available.|仅收到片段，没有完整房间地图。|केवल एक हिस्सा मिला। पूरा नक्शा उपलब्ध नहीं है।|Solo se recibió un fragmento. Falta el mapa de habitaciones.|وصل جزء فقط. خريطة الغرف الكاملة غير متاحة.|Seul un fragment a été reçu. Le plan des pièces manque.|শুধু অংশ পাওয়া গেছে। সম্পূর্ণ ম্যাপ নেই।|Apenas um fragmento recebido. Falta o mapa dos cômodos.|Nur ein Fragment empfangen. Der Raumplan fehlt.|Hanya sebagian diterima. Peta ruangan lengkap tidak tersedia.
 Построить новую карту|Create a new map|新建地图|नया नक्शा बनाएँ|Crear mapa nuevo|إنشاء خريطة جديدة|Créer une carte|নতুন মানচিত্র তৈরি|Criar novo mapa|Neue Karte erstellen|Buat peta baru
 Готов к построению|Ready to map|可以建图|तैयार|Listo para mapear|جاهز للرسم|Prêt à cartographier|প্রস্তুত|Pronto para mapear|Bereit zur Kartierung|Siap memetakan
 Пауза построения|Pause mapping|暂停建图|रोकें|Pausar mapeo|إيقاف مؤقت|Suspendre|বিরতি|Pausar|Pausieren|Jeda

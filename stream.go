@@ -14,6 +14,7 @@ import (
 )
 
 type Stream struct {
+	Survey, Keyframe, SurveyEmpty                       bool
 	Requested                                           bool
 	Active, Connected, Partial, Single, Auto, Finishing bool
 	Archived                                            string
@@ -83,7 +84,8 @@ func (o *observer) shutdown() {
 		}
 	}
 }
-func (a *app) stream(b input) (any, error) {
+func (a *app) stream(b input) (any, error) { return a.startStream(b, false) }
+func (a *app) startStream(b input, survey bool) (any, error) {
 	o := &a.watch
 	if b.Action == "stop" {
 		o.stop()
@@ -107,7 +109,7 @@ func (a *app) stream(b input) (any, error) {
 	o.ready = make(chan struct{})
 	previous := o.snap
 	if !single {
-		o.snap = snapshot{}
+		o.snap = snapshot{Stream: Stream{Survey: survey}}
 	}
 	o.snap.Stream.Requested = single
 	o.snap.Stream.Single = single
@@ -116,10 +118,14 @@ func (a *app) stream(b input) (any, error) {
 	o.snap.Stream.Message = "Ожидаем подписку M40"
 	o.mu.Unlock()
 	p, dir := a.p, a.dir
-	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir, single, previous) }()
+	go func() {
+		defer close(done)
+		defer release()
+		o.listen(ctx, sub, release, c, p, dir, single, survey, previous)
+	}()
 	return true, nil
 }
-func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single bool, previous snapshot) {
+func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single, survey bool, previous snapshot) {
 	defer c.Close()
 	var scan capture
 	var lastSaved, archived string
@@ -155,7 +161,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 			}
 		}
 
-		st := Stream{Left: geo.Left, Top: geo.Top, Step: geo.Step, Active: true, Connected: true, Track: points, Frames: len(scan.seen), Missing: missing, Updated: time.Now().Format("02.01 15:04:05.000"), Image: len(img) > 0, Message: msg, Partial: !scan.key || missing > 0 || scan.unaligned}
+		st := Stream{Survey: survey, Keyframe: scan.key, Left: geo.Left, Top: geo.Top, Step: geo.Step, Active: true, Connected: true, Track: points, Frames: len(scan.seen), Missing: missing, Updated: time.Now().Format("02.01 15:04:05.000"), Image: len(img) > 0, Message: msg, Partial: !scan.key || missing > 0 || scan.unaligned}
 		st.Archived = archived
 		snap := snapshot{st, img}
 		if len(img) > 0 {
@@ -223,6 +229,8 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 	connected := false
 	var grace <-chan time.Time
 	var retry <-chan time.Time
+	var first <-chan time.Time
+	asked := false
 	attempts := map[int]int{}
 	repairs := 0
 listening:
@@ -235,7 +243,7 @@ listening:
 				request(true)
 				retry = time.After(5 * time.Second)
 				grace = time.After(10 * time.Second)
-			} else {
+			} else if !survey {
 				request(false)
 			}
 		case <-retry:
@@ -256,6 +264,17 @@ listening:
 			}
 		case data := <-events:
 			onFrame(data)
+			// Request once after motion starts. A docked request can return
+			// an older map or no data. Repeated requests interrupt the feed.
+			if survey && !asked && scan.started && stop != nil {
+				asked = true
+				first = time.After(1500 * time.Millisecond)
+			}
+		case <-first:
+			first = nil
+			if stop != nil && ctx.Err() == nil && !scan.key && archived == "" && o.status().Auto {
+				request(true)
+			}
 		case <-stop:
 			stop = nil
 			if connected && !single {
@@ -309,6 +328,7 @@ listening:
 	o.release = nil
 	if !single && !scan.started {
 		o.snap = previous
+		o.snap.Stream.SurveyEmpty = survey
 		o.snap.Stream.Requested = false
 	}
 	st := &o.snap.Stream
@@ -366,15 +386,13 @@ func (a *app) mapping(ctx context.Context, c robot.Device, s robot.State, b inpu
 		}
 		o := &a.watch
 		current := o.status()
-		if current.Single || current.Finishing {
+		if current.Active || current.Finishing {
 			return nil, errors.New("Дождитесь завершения записи.")
 		}
-		if !current.Active {
-			if _, e := a.stream(input{Action: "start"}); e != nil {
-				return nil, e
-			}
-			owned = true
+		if _, e := a.startStream(input{Action: "start"}, true); e != nil {
+			return nil, e
 		}
+		owned = true
 		wait := time.NewTimer(11 * time.Second)
 		defer wait.Stop()
 		select {

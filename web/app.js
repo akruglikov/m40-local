@@ -60,7 +60,7 @@ function draw(){
  const dot=document.createElementNS(ink.namespaceURI,'circle')
  dot.setAttribute('cx',points[i]);dot.setAttribute('cy',points[i+1]);dot.setAttribute('r',Math.max(2,(profile.Plan?.Width||0)/90));ink.append(dot)
  }
- $('commit').disabled=busy||(!localTools.includes(tool())&&!idle()&&(tool()!=='rooms'||!!preview))
+ $('commit').disabled=busy||tool()==='mirror'&&!mirrorApproved()||(!localTools.includes(tool())&&!idle()&&(tool()!=='rooms'||!!preview))
  $('clean').disabled=!r||!idle()||!profile.Ready||busy
 }
 $('ink').onclick=e=>{
@@ -69,13 +69,14 @@ $('ink').onclick=e=>{
  if(!pointLimit())return
  if(points.length>=pointLimit())points=[]
  points.push(Math.round((e.clientX-rect.left)*p.Width/rect.width),Math.round((e.clientY-rect.top)*p.Height/rect.height))
+ if(tool()==='mirror')previewPlanMirror()
  draw()
 }
 $('clear').onclick=()=>{points=[];resetPreview();draw()}
 async function renderPlan(){
  const p=profile.Plan
  const edit=p&&(profile.Ready||p.Pending&&p.Editable)
- show('tools',edit);show('source',p);show('board',p);show('zones',edit)
+ show('mirrorPlan',edit);show('tools',edit);show('source',p);show('board',p);show('zones',edit)
  text('source',p?.Pending?'Локальная копия':profile.Ready?'Сверено':'Снимок')
  show('verify',p?.Usable&&!profile.Ready)
  if(!p){text('guide','Запросите снимок карты или постройте новый план.');return}

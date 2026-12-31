@@ -4,7 +4,7 @@ const localTools=['zone','draft','boundary','outline','keep','mirror','name']
 const roomTools=['rooms','merge','split','name','sendName','boundary']
 const polygons=['boundary','outline','keep']
 const names={line:'Стена',mop:'Без влажной уборки',rect:'Запретная зона',addcpt:'Ковёр',nocpt:'Исключение ковра',patch:'Граница',mirror:'Зеркало',zone:'Частая зона',draft:'Черновик ковра'}
-const commandNames={survey:'Построить новую карту',pauseMap:'Пауза построения',resumeMap:'Продолжить построение',finishMap:'Завершить построение',start:'Уборка квартиры',areas:'Уборка зоны',rooms:'Уборка комнат',dock:'На базу',pause:'Пауза',resume:'Продолжение',wash:'Продолжение промывки'}
+const commandNames={survey:'Пересоздать карту',pauseMap:'Пауза построения',resumeMap:'Продолжить построение',finishMap:'Завершить построение',start:'Уборка квартиры',areas:'Уборка зоны',rooms:'Уборка комнат',dock:'На базу',pause:'Пауза',resume:'Продолжение',wash:'Продолжение промывки'}
 let preview=null,jobMap=''
 const roomIDs=()=>checked('rooms')
 function pointLimit(){
@@ -13,7 +13,7 @@ function pointLimit(){
  return tool()==='mirror'?6:4
 }
 function boxTool(){return !['line','split','mirror'].includes(tool())}
-function resetPreview(){preview=null;text('preview','');updateTool()}
+function resetPreview(){planRequest++;planMirrorKey='';show('planMask',false);preview=null;text('preview','');updateTool()}
 function check(parent,label,id){
  const l=document.createElement('label'),b=document.createElement('input')
  b.type='checkbox';b.value=id
@@ -28,7 +28,7 @@ function updateTool(){
  show('passes',['clean','zone'].includes(t))
  show('commit',t!=='clean');show('clean',t==='clean')
  text('commit',local?'Сохранить':t==='rooms'?(preview?'Начать уборку':'Показать зоны'):'Отправить на M40')
- const tips={mirror:'Отметьте два края зеркала, затем точку за зеркалом на дальней границе отражения.',rooms:'Выберите одну или несколько комнат. Перед запуском появится расчёт покрытия.',name:'Выберите одну комнату. Пустое имя вернёт номер.',sendName:'Выберите переименованную комнату. Будут переданы все сохранённые названия.',merge:'Выберите две соседние комнаты.',split:'Выберите комнату и проведите линию через неё двумя касаниями.',line:'Укажите два конца стены.',addcpt:'Укажите два угла ковра. Отправка требует включённого подъёма салфеток.',draft:'Отметьте два угла. Черновик можно отправить позже из списка элементов.'}
+ const tips={mirror:'Укажите два края зеркала и коснитесь отражения за линией.',rooms:'Выберите одну или несколько комнат. Перед запуском появится расчёт покрытия.',name:'Выберите одну комнату. Пустое имя вернёт номер.',sendName:'Выберите переименованную комнату. Будут переданы все сохранённые названия.',merge:'Выберите две соседние комнаты.',split:'Выберите комнату и проведите линию через неё двумя касаниями.',line:'Укажите два конца стены.',addcpt:'Укажите два угла ковра. Отправка требует включённого подъёма салфеток.',draft:'Отметьте два угла. Черновик можно отправить позже из списка элементов.'}
  let tip=tips[t]||'Коснитесь двух противоположных углов зоны.'
  if(polygons.includes(t))tip=(t==='boundary'?'Сначала выберите комнату. ':'')+'Две точки задают прямоугольник, три и более — контур. Это локальная правка, она не ставит стену для робота.'
  text('tip',tip)
@@ -73,7 +73,7 @@ function overlays(ink){
    }
   }
  }
- if(points.length>=4&&(!boxTool()||points.length>4))shape(polygons.includes(tool())?'polygon':'polyline',{points:points.join(' ')},'selection')
+ if(points.length>=4&&(!boxTool()||points.length>4))shape(polygons.includes(tool())?'polygon':'polyline',{points:(tool()==='mirror'?points.slice(0,4):points).join(' ')},'selection')
 }
 function setupEditor(p){
  text('shapes','');text('rooms','')
@@ -119,6 +119,10 @@ $('commit').onclick=()=>{
   payload.Partial=preview.Covered<preview.Total
   if(confirm((payload.Partial?'Часть пола останется вне зон. ':'')+'Начать уборку выбранных комнат?'))send('action',payload)
   return
+ }
+ if(Action==='mirror'){
+  if(!mirrorApproved())return
+  payload.Action='reflection'
  }
  if(localTools.includes(Action))return change('edit',payload)
  if(confirm('Изменить карту на самом M40? Убедитесь, что снимок актуален. Соответствующий список будет заменён. После разделения или объединения понадобится свежий снимок.'))change('sync',payload)
@@ -340,8 +344,7 @@ $('pickStart').onclick=()=>{
 function whySurvey(p){
  const v=p.State?.Values,s=p.Stream
  if(!v)return 'Нет связи'
- if(s.Single||s.Finishing)return 'Дождитесь завершения записи.'
- if(s.Active&&!s.Connected)return 'Ожидаем подписку M40'
+ if(s.Active||s.Finishing)return 'Дождитесь завершения записи.'
  if(p.State.Issues.length||v.fault!==0)return 'Проверьте ошибки M40'
  if(v.task!==0)return 'Завершите текущую задачу'
  if(![6,13].includes(v.status))return 'Верните M40 на базу'
@@ -354,7 +357,127 @@ $('requestPlan').onclick=()=>$('shots').scrollIntoView({block:'start'})
 $('requestShot').onclick=()=>change('stream',{Action:'snapshot'})
 $('closeFrame').onclick=()=>$('viewer').close()
 let viewerVersion=0,album=[],shotIndex=0,listKey=''
+// Display masks are reversible. The robot never receives a wall or changed map.
+function paintGlass(id,w,h,data){
+ const canvas=$(id)
+ show(id,!!(data.Mask||data.Preview))
+ if(canvas.hidden)return
+ canvas.width=w;canvas.height=h
+ const ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h)
+ for(const [value,color] of [[data.Mask,[247,250,249,255]],[data.Preview,[227,49,84,155]]]){
+  if(!value)continue
+  const mask=atob(value)
+  if(mask.length!==w*h)throw Error('Размер снимка изменился.')
+  for(let i=0;i<mask.length;i++)if(mask.charCodeAt(i))img.data.set(color,i*4)
+ }
+ ctx.putImageData(img,0,0)
+}
+let planMirrorKey='',planRequest=0
+function mirrorApproved(){return points.length===6&&planMirrorKey===profile.Plan?.Hash+':'+points}
+$('mirrorPlan').onclick=()=>{
+ $('tool').value='mirror';$('tool').onchange()
+ $('board').scrollIntoView({block:'center'})
+}
+const glassSteps=['Укажите первый край зеркала.','Укажите второй край зеркала.','Коснитесь отражения за линией.','Красным показана область, которая будет скрыта.']
+async function previewPlanMirror(){
+ const request=++planRequest,p=profile.Plan
+ planMirrorKey=''
+ show('planMask',false)
+ text('preview',glassSteps[points.length/2])
+ if(points.length!==6)return
+ try{
+  const data=await api('reflection',{Action:'plan',Points:points,Hash:p.Hash})
+  if(request!==planRequest||p.Hash!==profile.Plan?.Hash)return
+  paintGlass('planMask',p.Width,p.Height,data)
+  planMirrorKey=p.Hash+':'+points
+  draw()
+ }catch(e){if(request===planRequest)text('preview',e.message)}
+}
+let glassView=null,glassLabel='',glassPoints=[],glassDrawing=false,glassRequest=0
+function resetGlass(){
+ glassRequest++
+ glassView=null;glassLabel='';glassPoints=[];glassDrawing=false
+ for(const id of ['glass','shotMask','glassInk'])$(id).setAttribute('hidden','')
+}
+function renderGlass(){
+ if(!glassView)return
+ const svg=$('glassInk'),w=$('scan').naturalWidth,h=$('scan').naturalHeight
+ svg.setAttribute('viewBox',[0,0,w,h].join(' '))
+ svg.classList.toggle('drawing',glassDrawing)
+ svg.replaceChildren()
+ const el=(tag,attrs)=>{
+  const n=document.createElementNS(svg.namespaceURI,tag)
+  for(const [a,b] of Object.entries(attrs))n.setAttribute(a,b)
+  svg.append(n)
+ }
+ for(const [x1,y1,x2,y2] of [...(glassView.Lines||[]),glassPoints]){
+  if(x2!=null)el('line',{x1,y1,x2,y2})
+ }
+ for(let i=0;i<glassPoints.length;i+=2)el('circle',{cx:glassPoints[i],cy:glassPoints[i+1],r:w/125})
+ paintGlass('shotMask',w,h,glassView)
+ $('glassInk').removeAttribute('hidden');show('glass',true);show('glassDraw',true)
+ text('glassDraw',glassDrawing?'Отмена':'Линия зеркала')
+ show('glassSave',glassDrawing)
+ $('glassSave').disabled=!glassView.Preview||glassPoints.length!==6
+ text('glassTip',glassDrawing?glassSteps[glassPoints.length/2]:glassView.Shared?'Линии действуют на снимках и маршруте этой карты.':'Без привязки к карте. Линия сохранится только на этом снимке.')
+ $('glassList').replaceChildren()
+ if(!glassDrawing)(glassView.Lines||[]).forEach((_,i)=>choice('glassList',tr('Удалить линию')+' '+(i+1),()=>glassAction('remove',i)))
+}
+async function glassAction(Action,Index){
+ const request=++glassRequest,Label=glassLabel
+ $('glassSave').disabled=true
+ try{
+  const data=await api('reflection',{Action,Label,Index,Hash:glassView?.Hash,Points:glassPoints})
+  if(request!==glassRequest)return
+  glassView=data
+  if(Action!=='preview'){glassPoints=[];glassDrawing=false}
+  renderGlass()
+ }catch(e){
+  if(request!==glassRequest)return
+  show('glass',true);text('glassTip',e.message)
+  show('glassDraw',!!glassView)
+ }
+}
+$('glassDraw').onclick=()=>{
+ glassRequest++;glassDrawing=!glassDrawing;glassPoints=[]
+ glassView.Preview=null;renderGlass()
+}
+$('glassInk').onclick=e=>{
+ if(!glassDrawing)return
+ glassRequest++
+ if(glassPoints.length===6)glassPoints=[]
+ const box=e.currentTarget.getBoundingClientRect()
+ glassPoints.push(Math.round((e.clientX-box.left)*$('scan').naturalWidth/box.width),Math.round((e.clientY-box.top)*$('scan').naturalHeight/box.height))
+ glassView.Preview=null;renderGlass()
+ if(glassPoints.length===6)glassAction('preview')
+}
+$('glassSave').onclick=()=>{if(glassView?.Preview&&glassPoints.length===6)glassAction('add')}
+function surveyResult(p){
+ const s=p.Stream,active=s.Active&&!s.Single
+ const saved=s.Archived&&p.Maps?.includes(s.Archived)
+ const title=s.SurveyEmpty?'M40 не прислал кадры нового объезда. Сохранена предыдущая запись.':saved?'Получен план M40. Откройте его для сверки.':active&&s.Survey?'Идёт построение карты':s.Image&&s.Partial?'Получен только фрагмент. Полного плана с комнатами нет.':s.Image?'Есть изображение карты без подтверждённых комнат.':''
+ const progress=active&&s.Survey&&!saved?(s.Keyframe?'Получен базовый кадр':'Ждём базовый кадр'):''
+ text('surveyState',s.SurveyEmpty?title:title?[tr(title),tr(progress),tr('Кадры')+' · '+s.Frames,tr('Пропуски')+' · '+s.Missing].filter(Boolean).join(' · '):'')
+ show('surveyOpen',!s.SurveyEmpty&&(!!saved||!!s.Image))
+ text('surveyOpen',saved?'Открыть план':s.Partial?'Посмотреть фрагмент':'Открыть снимок')
+ $('surveyOpen').onclick=()=>{
+  if(saved){
+   if(p.Current===saved)$('board').scrollIntoView({block:'center'})
+   else if(confirm(tr('Открыть этот план для сверки?')))change('select',{Label:s.Archived})
+  }else{
+   showViewer(s.Partial?'Фрагмент карты':'Снимок карты',s.Updated)
+   show('shotNav',false)
+   viewerImage('survey')
+  }
+ }
+}
+$('fullPlan').onclick=()=>{
+ showViewer('Сохранённый план',profile.Plan?.Pending?'До изменения карты на M40':$('source').textContent)
+ show('shotNav',false)
+ viewerImage('plan')
+}
 function clearViewer(){
+ resetGlass()
  viewerVersion++
  if($('scan').src)URL.revokeObjectURL($('scan').src)
  $('scan').removeAttribute('src')
@@ -376,6 +499,10 @@ async function viewerImage(path,body={}){
   await $('scan').decode()
   if(version!==viewerVersion)return false
   show('scan',true)
+  if(path==='frame'||path==='survey'&&!profile.Stream.Active){
+   glassLabel=path==='survey'?'route':body.Label
+   glassAction('view')
+  }
   return true
  }catch{
   if(version===viewerVersion)text('viewerCaption','Снимок недоступен. Обновите список.')
@@ -452,6 +579,8 @@ async function panel(p){
  show('guide',!p.Ready)
  const s=p.Stream,v=p.State?.Values||{}
  recordings(p)
+ surveyResult(p)
+ show('fullPlan',!!p.Plan)
  show('planActions',true)
  text('mapping','')
  const active=v.status===11,paused=v.status===3&&v.task===5,why=whySurvey(p)
@@ -459,7 +588,7 @@ async function panel(p){
  show('prep',!active&&!paused)
  for(const Action of active?['pauseMap','finishMap']:paused?['resumeMap','finishMap']:['survey']){
   choice('mapping',commandNames[Action],()=>{
-   if(confirm(tr(commandNames[Action])+(Action==='survey'?'? '+tr('Робот выедет. Прежний план потребуется сверить заново.'):'?')))change('mapping',{Action})
+   if(confirm(tr(commandNames[Action])+(Action==='survey'?'? '+tr('M40 начнёт новый объезд. Карта робота может измениться. Прежний план сохранится на сервере.'):'?')))change('mapping',{Action})
   })
   if(Action==='survey')$('mapping').lastChild.disabled=!!why
  }

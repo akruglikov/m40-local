@@ -177,6 +177,24 @@ func compose(dir string, next *Scene) (*Plan, error) {
 			p.Usable = false
 			continue
 		}
+		if t.Kind == "reflection" {
+			pts := p.project(t.Coords)
+			r := make([]int, len(pts))
+			for i, x := range pts {
+				r[i] = int(x)
+			}
+			mask := reflected(w, h, p.grid, r)
+			if mask == nil {
+				p.Usable = false
+				continue
+			}
+			for i, n := range mask {
+				if n != 0 {
+					p.grid[i] = 255
+				}
+			}
+			continue
+		}
 		poly := mirror(p.project(t.Coords))
 		if len(poly) == 0 {
 			p.Usable = false

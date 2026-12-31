@@ -90,13 +90,15 @@
 </div>
 <div id="quick" class="tiles"></div></section>
 <section><div class="line"><h2>Ближайшая уборка</h2><button class="txt" data-go="jobsPage">Расписание</button></div><p id="next"></p></section>
-<section><div class="line"><h2>Карта</h2><button class="txt" data-go="floor">Открыть</button></div><p id="homeMap"></p><button class="light" data-go="build">Построение карты</button></section></div>
+<section><div class="line"><h2>Карта</h2><button class="txt" data-go="floor">Открыть</button></div><p id="homeMap"></p><button class="light" data-go="build">Пересоздать карту</button></section></div>
 </div>
 <div id="floor" class="grid page" hidden>
 <div class="stack">
 <section><div class="line"><h2>План квартиры</h2><small id="source">Снимок</small></div>
 <p id="guide"></p>
+<button class="light" id="fullPlan" hidden>Открыть сохранённый план</button>
 <div id="planActions" class="row"><button class="light" id="requestPlan">Снимки карты</button><button class="light" data-go="build">Построение карты</button></div>
+<button id="mirrorPlan" class="light" hidden>Линия зеркала</button>
 <div id="tools" hidden>
 <select id="tool" aria-label="Инструмент">
 <option value="clean">Уборка зоны</option><option value="rooms">Уборка комнат</option>
@@ -116,7 +118,7 @@
 <label id="labelBox" hidden>Название<input id="label" maxlength="40"></label>
 <p id="tip"></p></div>
 <label id="routeToggle" class="check" hidden><input type="checkbox" id="track" checked> Маршрут</label>
-<div id="board" hidden><img id="map" alt="Сохранённый план"><svg id="ink" preserveAspectRatio="none"></svg></div>
+<div id="board" hidden><img id="map" alt="Сохранённый план"><canvas id="planMask" hidden></canvas><svg id="ink" preserveAspectRatio="none"></svg></div>
 <button id="verify" hidden>Сверить план</button>
 <div id="zones" hidden>
 <div id="saved"></div>
@@ -129,8 +131,10 @@
 </div>
 <div class="stack">
 <section id="build"><h2>Построение карты</h2>
+<p id="surveyState" role="status"></p>
+<button class="light" id="surveyOpen" hidden></button>
 <p id="why"></p><div id="mapping"></div>
-<p id="prep">Освободите проходы и закройте зеркала у пола. Запись включится автоматически.</p>
+<p id="prep">Старый план останется на сервере. Освободите проходы и закройте зеркала на высоте лидара. После объезда проверьте результат здесь.</p>
 </section>
 <section id="shots"><div class="line"><h2>Снимки карты</h2><span id="shotCount"></span></div>
 <p>Запросите изображение плана без выезда. Это не фото с камеры.</p>
@@ -152,7 +156,11 @@
 </section>
 <dialog id="viewer"><div class="line"><h2 id="viewerTitle"></h2><button class="txt" id="closeFrame">Закрыть</button></div>
 <p id="viewerCaption"></p>
-<div id="fullImage"><div><img id="scan" alt="Кадр карты" hidden><svg id="scanTrack" hidden></svg></div></div>
+<div id="fullImage"><div><img id="scan" alt="Кадр карты" hidden><svg id="scanTrack" hidden></svg><canvas id="shotMask" hidden></canvas><svg id="glassInk" hidden></svg></div></div>
+<div id="glass" hidden>
+<div class="row"><button class="light" id="glassDraw">Линия зеркала</button><button id="glassSave" hidden disabled>Скрыть отражение</button></div>
+<p id="glassTip" role="status"></p><div id="glassList"></div>
+</div>
 <div id="shotNav" class="row" hidden><button class="light" id="newer">Новее</button><button class="light" id="older">Старее</button></div></dialog>
 <section><h2>Архив карт</h2><div id="archives"></div></section>
 </div></div>
@@ -176,5 +184,5 @@
 <section><h2>История и ошибки</h2><div id="journal"></div></section>
 </div></div>
 </main>
-<footer>M40 Local · Go · 0.4.3</footer>
+<footer>M40 Local · Go · 0.4.4</footer>
 </body></html>

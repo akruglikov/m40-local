@@ -158,7 +158,10 @@ func (p *Plan) modify(b input) (Scene, error) {
 		}
 		t.Keep = b.Action == "keep"
 		l.Patches = append(l.Patches, t)
-	case "mirror":
+	case "reflection", "mirror":
+		if b.Action == "reflection" && reflected(p.Width, p.Height, p.grid, b.Points) == nil {
+			return s, noReflection
+		}
 		if mirror(p.project(coords)) == nil {
 			return s, invalidEdit
 		}
