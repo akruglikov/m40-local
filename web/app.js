@@ -42,9 +42,9 @@ function connectForm(on){
 function choice(parent,name,fn){
  const b=document.createElement('button');b.type='button';b.textContent=['quick','saved'].includes(parent)?name:tr(name);b.className='light';b.onclick=fn;$(parent).append(b)
 }
-function rectangle(){
- if(points.length!==4)return null
- const [a,b,c,d]=points
+function rectangle(coords=points){
+ if(coords.length!==4)return null
+ const [a,b,c,d]=coords
  return [Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)]
 }
 function draw(){
@@ -108,6 +108,7 @@ function buttons(){
  for(const id of ['refresh','reconnect','discover','cancel'])$(id).disabled=busy
  $('pair').querySelector('button:not([type])').disabled=busy
  for(const id of Object.keys(options))$(id).disabled=busy||!idle()||v[id]===undefined
+ updatePickStart()
  draw()
 }
 function restore(){

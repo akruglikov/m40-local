@@ -22,6 +22,7 @@ type Plan struct {
 	Hash                      string
 	Usable, Pending, Editable bool
 	Zones                     []Zone
+	ReviewZones               []Zone
 	MapID, Left, Top, Step    int
 	Rooms                     map[int]string
 	Centers                   map[int][2]int
@@ -191,6 +192,9 @@ func compose(dir string, next *Scene) (*Plan, error) {
 		r := [4]int{int(pts[0]), int(pts[3]), int(pts[2]), int(pts[1])}
 		if _, err := p.area(r, t.Repeat); err == nil {
 			p.Zones = append(p.Zones, Zone{t.Label, r, t.Repeat})
+		} else if p.Usable && t.Repeat >= 1 && t.Repeat <= 3 {
+			// Keep these visible for correction, never as runnable schedule targets.
+			p.ReviewZones = append(p.ReviewZones, Zone{t.Label, r, t.Repeat})
 		}
 	}
 	p.describe()
@@ -273,21 +277,32 @@ func (p *Plan) paint(poly []float64, invert bool, room byte, existingOnly bool) 
 	}
 }
 func (p *Plan) area(r [4]int, count int) ([5]int, error) {
+	if !p.Usable {
+		return [5]int{}, stale
+	}
+	if err := p.checkRect(r, count); err != nil {
+		return [5]int{}, err
+	}
 	x, y, u, v := r[0], r[1], r[2], r[3]
-	if !p.Usable || x < 0 || y < 0 || u > p.Width || v > p.Height || u-x < 2 || v-y < 2 || count < 1 || count > 3 {
-		return [5]int{}, errors.New("Проверьте границы зоны и число проходов.")
+	return [5]int{p.left + x*p.step, p.top - v*p.step, p.left + u*p.step, p.top - y*p.step, count}, nil
+}
+
+func (p *Plan) checkRect(r [4]int, count int) error {
+	x, y, u, v := r[0], r[1], r[2], r[3]
+	if x < 0 || y < 0 || u > p.Width || v > p.Height || u < x || v < y || u-x < 2 || v-y < 2 || count < 1 || count > 3 {
+		return errors.New("Проверьте границы зоны и число проходов.")
 	}
 	found := false
 	for row := y; row < v; row++ {
 		for _, n := range p.grid[row*p.Width+x : row*p.Width+u] {
 			if n == 255 {
-				return [5]int{}, errors.New("Зона заходит на скрытый участок плана.")
+				return errors.New("Зона заходит на скрытый участок плана.")
 			}
 			found = found || n != 0
 		}
 	}
 	if !found {
-		return [5]int{}, errors.New("В зоне нет пола.")
+		return errors.New("В зоне нет пола.")
 	}
-	return [5]int{p.left + x*p.step, p.top - v*p.step, p.left + u*p.step, p.top - y*p.step, count}, nil
+	return nil
 }

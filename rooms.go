@@ -13,9 +13,18 @@ type Preview struct {
 
 // Compute from the current raster, never trust the browser's preview for dispatch.
 func (p *Plan) preview(ids []int) (Preview, error) {
+	if !p.Usable {
+		return Preview{}, invalidEdit
+	}
+	return p.roomLayout(ids)
+}
+
+// A local layout can be inspected before verification. Only preview and
+// cleanRooms may use it to prepare a command for a usable map.
+func (p *Plan) roomLayout(ids []int) (Preview, error) {
 	v := Preview{Native: true}
 	var selected [256]bool
-	if !p.Usable || len(ids) == 0 {
+	if len(ids) == 0 {
 		return v, invalidEdit
 	}
 	for _, id := range ids {

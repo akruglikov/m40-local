@@ -108,6 +108,18 @@ func (a *app) dispatch(ctx context.Context, path string, b input) (any, error) {
 		return a.saveScene(sc)
 	case "preview":
 		return a.plan.preview(b.Rooms)
+	case "quick-preview":
+		// No device access or verification changes, even on a pending map.
+		if a.plan == nil || a.plan.Hash != b.Hash || !a.plan.Editable {
+			return nil, stale
+		}
+		switch b.Action {
+		case "rooms":
+			return a.plan.roomLayout(b.Rooms)
+		case "areas":
+			return Preview{}, a.plan.checkRect(b.Rect, b.Repeat)
+		}
+		return nil, invalidEdit
 	case "select":
 		return a.selectMap(b.Label)
 	case "schedule":

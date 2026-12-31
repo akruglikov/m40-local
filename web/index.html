@@ -71,6 +71,23 @@
 </section>
 </div>
 <div class="stack"><section><div class="line"><h2>Быстрый запуск</h2><button class="txt" data-go="floor">К карте</button></div>
+<div id="pickMode" class="tiles">
+<button class="light" id="pickZone" aria-expanded="false" aria-controls="picker">Выбрать зону</button>
+<button class="light" id="pickRooms" aria-expanded="false" aria-controls="picker">Выбрать комнаты</button>
+</div>
+<div id="picker" hidden>
+<div id="pickBody">
+<div id="pickChoices"></div>
+<p id="pickTip"></p>
+<div id="pickBoard"><img id="pickMap" alt="План квартиры"><svg id="pickInk"></svg></div>
+<div class="line"><label id="pickRepeatBox">Проходы<select id="pickRepeat"><option>1</option><option>2</option><option>3</option></select></label>
+<button class="txt" id="pickClear">Снять выбор</button></div>
+<p id="pickResult" role="status"></p>
+</div>
+<p id="pickReason" role="status"></p>
+<button id="pickResolve" class="light" hidden></button>
+<button id="pickStart" disabled>Убрать зону</button>
+</div>
 <div id="quick" class="tiles"></div></section>
 <section><div class="line"><h2>Ближайшая уборка</h2><button class="txt" data-go="jobsPage">Расписание</button></div><p id="next"></p></section>
 <section><div class="line"><h2>Карта</h2><button class="txt" data-go="floor">Открыть</button></div><p id="homeMap"></p><button class="light" data-go="build">Построение карты</button></section></div>
@@ -159,5 +176,5 @@
 <section><h2>История и ошибки</h2><div id="journal"></div></section>
 </div></div>
 </main>
-<footer>M40 Local · Go · 0.4.2</footer>
+<footer>M40 Local · Go · 0.4.3</footer>
 </body></html>

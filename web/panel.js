@@ -205,21 +205,137 @@ function home(p){
   }
   if($('quick').childElementCount<4)choice('quick',job.Label,()=>{if(confirm(tr('Запустить')+' «'+job.Label+'»?'))change('scene',{Index,Revision:p.Log.Revision})})
  }
- if(!$('quick').childElementCount){
-  if(p.Ready){
-   choice('quick',tr('Уборка комнат'),()=>selectTool('rooms'))
-   choice('quick',tr('Уборка зоны'),()=>selectTool('clean'))
-  }else{
-   choice('quick',tr('План квартиры'),()=>go('floor'))
-   choice('quick',tr('Создать сценарий'),()=>{go('jobsPage');$('jobName').closest('details').open=true;$('jobName').focus()})
-  }
- }
+ renderPicker()
  text('next',next.sort((a,b)=>a.time.localeCompare(b.time))[0]?.label||'Нет активных расписаний')
  text('homeMap',p.Ready?'План подтверждён':p.Plan?.Pending?'Требуется синхронизация':p.Plan?'Сверьте план':'Нет карты')
 }
-function selectTool(t){
- go('floor')
- if(profile.Ready){$('tool').value=t;$('tool').onchange()}
+// Keep the home selection separate from unsaved edits on the Map tab.
+let pickMode='',pickHash='',pickPoints=[],pickIDs=[],pickZone=-1,pickVersion=0,pickPreview=null
+const pickZones=p=>[...(p.Zones||[]),...(p.ReviewZones||[])]
+function resetPick(){
+ pickVersion++;pickPoints=[];pickIDs=[];pickZone=-1;pickPreview=null
+ $('pickRepeat').value='1'
+ text('pickResult','')
+}
+function chooseMode(mode){
+ pickMode=mode===pickMode?'':mode
+ resetPick()
+ renderPicker()
+}
+$('pickZone').onclick=()=>chooseMode('areas')
+$('pickRooms').onclick=()=>chooseMode('rooms')
+$('pickClear').onclick=()=>{resetPick();renderPicker()}
+$('pickRepeat').onchange=checkPick
+function toggleRoom(id){
+ pickIDs=pickIDs.includes(id)?pickIDs.filter(n=>n!==id):[...pickIDs,id]
+ checkPick()
+}
+$('pickInk').onclick=e=>{
+ if(pickMode!=='areas')return
+ const box=e.currentTarget.getBoundingClientRect(),p=profile.Plan
+ if(pickPoints.length===4)pickPoints=[]
+ pickZone=-1
+ pickPoints.push(Math.round((e.clientX-box.left)*p.Width/box.width),Math.round((e.clientY-box.top)*p.Height/box.height))
+ checkPick()
+}
+function pickPayload(){
+ const Hash=pickHash,Action=pickMode
+ if(Action==='rooms')return pickIDs.length?{Hash,Action,Rooms:pickIDs}:null
+ const Rect=rectangle(pickPoints)
+ return Rect?{Hash,Action,Rect,Repeat:Number($('pickRepeat').value)}:null
+}
+async function checkPick(){
+ const version=++pickVersion,body=pickPayload()
+ pickPreview=null
+ text('pickResult',body?'…':'')
+ renderPicker()
+ if(!body)return
+ try{
+  const result=await api('quick-preview',body)
+  if(version!==pickVersion)return
+  pickPreview=result
+  text('pickResult',body.Action==='rooms'?(result.Native?pickIDs.map(id=>profile.Plan.Rooms[id]).join(', '):tr('Покрытие')+' · '+Math.floor(100*result.Covered/result.Total)+' %'):'')
+ }catch(err){
+  if(version!==pickVersion)return
+  text('pickResult',err.message)
+ }
+ renderPicker()
+}
+function drawPick(p,rooms){
+ const svg=$('pickInk')
+ svg.replaceChildren()
+ svg.setAttribute('viewBox',[0,0,p.Width,p.Height].join(' '))
+ function add(tag,props){
+  const el=document.createElementNS(svg.namespaceURI,tag)
+  for(const [k,v] of Object.entries(props))el.setAttribute(k,v)
+  svg.append(el)
+  return el
+ }
+ function mark([x,y,u,v],invalid=false){
+  add('rect',{x,y,width:u-x,height:v-y,class:invalid?'invalid':''})
+ }
+ if(rooms){
+  for(const r of pickPreview?.Rects||[])mark(r)
+  for(const [id,[x,y]] of Object.entries(p.Centers||{})){
+   const label=add('text',{x,y,'text-anchor':'middle','font-size':p.Width/25,class:pickIDs.includes(+id)?'chosen':''})
+   label.textContent=p.Rooms[id].slice(0,14)
+   label.onclick=()=>toggleRoom(+id)
+  }
+ }else if(pickPoints.length===4)mark(rectangle(pickPoints),!pickPreview&&$('pickResult').textContent!=='…')
+ else if(pickPoints.length)add('circle',{cx:pickPoints[0],cy:pickPoints[1],r:p.Width/75})
+}
+function updatePickStart(){
+ const ready=profile.Ready&&profile.Plan?.Hash===pickHash
+ $('pickStart').disabled=busy||!ready||!idle()||!pickPreview
+}
+function renderPicker(){
+ const p=profile.Plan,rooms=pickMode==='rooms'
+ if(pickHash!==p?.Hash){resetPick();pickHash=p?.Hash}
+ show('picker',!!pickMode)
+ $('pickZone').setAttribute('aria-expanded',String(pickMode==='areas'))
+ $('pickRooms').setAttribute('aria-expanded',String(rooms))
+ if(!pickMode)return
+ const hasPlan=!!p?.Editable&&loaded===pickHash
+ show('pickBody',hasPlan)
+ if(hasPlan){
+  if($('pickMap').src!==$('map').src)$('pickMap').src=$('map').src
+  show('pickRepeatBox',!rooms)
+  text('pickTip',rooms?'Выберите комнаты в списке или нажмите на их названия на плане.':pickPoints.length===2?'Теперь укажите противоположный угол.':'Коснитесь двух противоположных углов зоны.')
+  const choices=$('pickChoices')
+  const focused=Array.from(choices.children).indexOf(document.activeElement)
+  choices.replaceChildren()
+  function option(name,on,fn){
+   const button=document.createElement('button')
+   button.className='light';button.textContent=name;button.setAttribute('aria-pressed',String(on))
+   button.onclick=fn;choices.append(button)
+  }
+  if(rooms){
+   for(const [id,label] of Object.entries(p.Rooms||{}))option(label,pickIDs.includes(+id),()=>toggleRoom(+id))
+  }else{
+   pickZones(p).forEach((z,i)=>option(z.Label+(i>=(p.Zones?.length||0)?' ⚠':''),pickZone===i,()=>{
+    pickZone=i;pickPoints=z.Rect.slice();$('pickRepeat').value=z.Repeat;checkPick()
+   }))
+  }
+  if(focused>=0)choices.children[focused]?.focus({preventScroll:true})
+  drawPick(p,rooms)
+ }
+ const verify=p?.Usable&&!profile.Ready
+ text('pickReason',!p?'Нет карты':!profile.Ready?(verify?'Сверьте план':'Можно выбрать место. Для запуска нужен свежий план M40.'):!profile.State?'Нет связи':!idle()?'Проверьте состояние M40 перед запуском.':'')
+ show('pickResolve',!profile.Ready)
+ text('pickResolve',verify?'Сверить план':'К карте')
+ $('pickResolve').onclick=()=>{if(verify)$('verify').click();else go('floor')}
+ text('pickStart',rooms?'Убрать выбранные комнаты':'Убрать зону')
+ updatePickStart()
+}
+$('pickStart').onclick=()=>{
+ const body=pickPayload()
+ if(!body||!pickPreview||!profile.Ready||profile.Plan?.Hash!==body.Hash||!idle()||busy)return
+ let question=tr('Начать уборку выделенной зоны?')
+ if(body.Action==='rooms'){
+  body.Partial=pickPreview.Covered<pickPreview.Total
+  question=(body.Partial?tr('Часть пола останется вне зон.')+' ':'')+tr('Начать уборку')+' · '+body.Rooms.map(id=>profile.Plan.Rooms[id]).join(', ')+'?'
+ }
+ if(confirm(question))send('action',body)
 }
 function whySurvey(p){
  const v=p.State?.Values,s=p.Stream
