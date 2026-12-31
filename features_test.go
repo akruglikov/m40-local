@@ -35,7 +35,7 @@ func sample(t *testing.T) *app {
 		t.Fatal(err)
 	}
 	hash := sha256.Sum256(bytes.Repeat([]byte{1}, len(im.Pix)))
-	data := map[string]any{"geo": geo{MapID: 12, Step: 50, Top: 200, VW: map[string][][]int{"addcpt": {{0, 0, 250, 200, 1}}}}, "frame": []any{50, 40, hex.EncodeToString(hash[:])}}
+	data := map[string]any{"geo": geo{MapID: 12, Step: 50, Top: 200, VW: map[string][][]int{"addcpt": {{0, 0, 250, 200, 1}}, "nocpt": {}}}, "frame": []any{50, 40, hex.EncodeToString(hash[:])}}
 	if err := store(filepath.Join(dir, "edits.json"), data); err != nil {
 		t.Fatal(err)
 	}

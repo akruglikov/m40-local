@@ -10,24 +10,26 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-func archive(dir string, live frame) error {
+func archive(dir string, live frame) error { _, err := saveArchive(dir, live); return err }
+func saveArchive(dir string, live frame) (string, error) {
 	f, err := decode(live.meta.Rism)
-	if err != nil || f.id <= 0 || f.step > 200 {
-		return badFrame
+	if err != nil || string(live.meta.Curid) != strconv.Itoa(f.id) && string(live.meta.Curid) != "\""+strconv.Itoa(f.id)+"\"" || f.id <= 0 || f.step > 200 {
+		return "", badFrame
 	}
 	img, g, mask, err := f.render(true, false)
 	if err != nil {
-		return err
+		return "", err
 	}
 	g.MapID = f.id
 	g.Status = live.meta.Ris
 	g.Temporary = (live.meta.Suw == 5 || live.meta.Suw == 6) && live.meta.Fsm == nil
 	if g.Temporary || g.Status != nil && *g.Status != 2 {
-		return badFrame
+		return "", badFrame
 	}
 	g.VW = map[string][][]int{}
 	for _, m := range []map[string][][]int{live.meta.VW, live.meta.Cpt, f.meta.VW, f.meta.Cpt} {
@@ -44,7 +46,7 @@ func archive(dir string, live frame) error {
 	h := sha256.Sum256(mask)
 	cfg, err := png.DecodeConfig(bytes.NewReader(img))
 	if err != nil {
-		return err
+		return "", err
 	}
 	meta := map[string]any{"geo": g, "frame": []any{cfg.Width, cfg.Height, hex.EncodeToString(h[:])}}
 	data, _ := json.Marshal(meta)
@@ -52,29 +54,33 @@ func archive(dir string, live frame) error {
 	suffix := "-" + hex.EncodeToString(digest[:8])
 	for _, m := range maps(dir) {
 		if strings.HasSuffix(m, suffix) {
-			return nil
+			if p, e := readPlan(filepath.Join(dir, "maps", m)); e != nil || p == nil || p.Pending {
+				continue
+			}
+			return m, nil
 		}
 	}
 	root := filepath.Join(dir, "maps")
 	if err = os.MkdirAll(root, 0700); err != nil {
-		return err
+		return "", err
 	}
 	temp, err := os.MkdirTemp(root, ".snapshot-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(temp)
 	if err = os.WriteFile(filepath.Join(temp, "plan.png"), img, 0600); err != nil {
-		return err
+		return "", err
 	}
 	if err = store(filepath.Join(temp, "edits.json"), meta); err != nil {
-		return err
+		return "", err
 	}
 	check, err := readPlan(temp)
 	if err != nil || check == nil || !check.Usable || len(check.Rooms) == 0 {
-		return badPlan
+		return "", badPlan
 	}
-	return os.Rename(temp, filepath.Join(root, time.Now().Format("2006-01-02_15-04-05")+suffix))
+	name := time.Now().Format("2006-01-02_15-04-05") + suffix
+	return name, os.Rename(temp, filepath.Join(root, name))
 }
 func maps(dir string) []string {
 	if dir == "" {

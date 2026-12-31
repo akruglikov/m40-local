@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -17,7 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/akruglikov/m40-local/internal/miio"
@@ -29,7 +30,8 @@ var ui embed.FS
 
 type app struct {
 	phone          *phone
-	mu             sync.Mutex
+	mu             dispatcher
+	requests       atomic.Uint64
 	dir, host, key string
 	p              profile
 	last, search   time.Time
@@ -65,7 +67,8 @@ type view struct {
 	Current        string
 	Log            Book
 	Clock, Storage string
-	Stream         Stream
+	Weekday        int
+	Stream, Frame  Stream
 }
 
 func (a *app) view(s *robot.State) view {
@@ -73,12 +76,23 @@ func (a *app) view(s *robot.State) view {
 	if a.bookErr != nil {
 		problem = "Журнал недоступен. Расписание остановлено."
 	}
-	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
+	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Weekday: (int(time.Now().Weekday()) + 6) % 7, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Frame: a.watch.latest().Stream, Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
 }
 func (a *app) execute(path string, b input) (any, error) {
-	a.mu.Lock()
+	return a.dispatch(context.Background(), path, b)
+}
+func (a *app) dispatch(ctx context.Context, path string, b input) (any, error) {
+	if e := a.mu.acquire(ctx, path, b.Action); e != nil {
+		return nil, e
+	}
 	defer a.mu.Unlock()
-	if path == "edit" || path == "preview" || path == "sync" || path == "action" && (b.Action == "areas" || b.Action == "rooms") {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if path == "edit" && (a.plan == nil || !a.plan.Editable || a.plan.Hash != b.Hash || (!a.plan.Pending && !a.view(nil).Ready)) {
+		return nil, stale
+	}
+	if path == "preview" || path == "sync" || path == "action" && (b.Action == "areas" || b.Action == "rooms") {
 		if !a.view(nil).Ready || a.plan.Hash != b.Hash {
 			return nil, stale
 		}
@@ -115,6 +129,9 @@ func (a *app) execute(path string, b input) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if a.p.ID == p.ID {
 			p.PlanHash = a.p.PlanHash
 			p.Map = a.p.Map
@@ -148,6 +165,9 @@ func (a *app) execute(path string, b input) (any, error) {
 		}
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch path {
 	case "metrics":
 		return robot.Metrics(c)
@@ -169,7 +189,7 @@ func (a *app) execute(path string, b input) (any, error) {
 		}
 		return a.view(&s), nil
 	}
-	if time.Since(a.last) < 3*time.Second {
+	if !priority(path, b.Action) && time.Since(a.last) < 3*time.Second {
 		return nil, errors.New("Подождите несколько секунд.")
 	}
 	var areas [][5]int
@@ -180,12 +200,15 @@ func (a *app) execute(path string, b input) (any, error) {
 		}
 		areas = append(areas, z)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.last = time.Now()
 	switch path {
 	case "sync":
 		return a.syncMap(c, s, b)
 	case "mapping":
-		return a.mapping(c, s, b)
+		return a.mapping(ctx, c, s, b)
 	case "scene":
 		j, e := a.find(b)
 		if e != nil {
@@ -217,7 +240,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/", "/app.js", "/app.css", "/panel.js", "/phone.js", "/phone.html":
+	case "/", "/app.js", "/app.css", "/panel.js", "/i18n.js", "/phone.js", "/phone.html":
 		if r.Method != "GET" {
 			http.Error(w, "method", 405)
 			return
@@ -241,13 +264,15 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.phone != nil && a.phone.route(a, w, r) {
 		return
 	}
-	if r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
+	if r.URL.Path == "/api/frame" || r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
 		a.mu.Lock()
 		var data []byte
 		if r.URL.Path == "/api/plan" && a.plan != nil {
 			data = a.plan.png
 		} else if r.URL.Path == "/api/survey" {
 			data = a.watch.picture()
+		} else if r.URL.Path == "/api/frame" {
+			data = a.watch.latest().Image
 		}
 		a.mu.Unlock()
 		if len(data) == 0 {
@@ -265,7 +290,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "body", 400)
 		return
 	}
-	data, err := a.execute(strings.TrimPrefix(r.URL.Path, "/api/"), b)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	w.Header().Set("X-Operation-ID", fmt.Sprint(a.requests.Add(1)))
+	data, err := a.dispatch(ctx, strings.TrimPrefix(r.URL.Path, "/api/"), b)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if err != nil {
 		w.WriteHeader(409)

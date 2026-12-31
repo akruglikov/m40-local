@@ -18,19 +18,19 @@ import (
 // The 1.6 plan is a paletted PNG. Keep its original bytes and edits untouched.
 // Only render a local copy. A new plan or edit set needs explicit confirmation.
 type Plan struct {
-	Width, Height          int
-	Hash                   string
-	Usable                 bool
-	Zones                  []Zone
-	MapID, Left, Top, Step int
-	Rooms                  map[int]string
-	Centers                map[int][2]int
-	Shapes                 []Shape
-	original, png, grid    []byte
-	source                 string
-	scene                  Scene
-	info                   geo
-	left, top, step        int
+	Width, Height             int
+	Hash                      string
+	Usable, Pending, Editable bool
+	Zones                     []Zone
+	MapID, Left, Top, Step    int
+	Rooms                     map[int]string
+	Centers                   map[int][2]int
+	Shapes                    []Shape
+	original, png, grid       []byte
+	source                    string
+	scene                     Scene
+	info                      geo
+	left, top, step           int
 }
 type Zone struct {
 	Label  string
@@ -93,6 +93,7 @@ func compose(dir string, next *Scene) (*Plan, error) {
 	p.Hash = hex.EncodeToString(digest[:])
 	im, ok := raw.(*image.Paletted)
 	g := e.Geo
+	p.Pending = e.Pending
 	if !ok || e.Pending || g.Temporary || g.MapID <= 0 || g.Step < 1 || g.Step > 200 || g.Left < -200000 || g.Left > 200000 || g.Top < -200000 || g.Top > 200000 || (g.Status != nil && *g.Status != 2) || len(e.Frame) < 3 {
 		return p, nil
 	}

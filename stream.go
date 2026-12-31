@@ -14,12 +14,13 @@ import (
 )
 
 type Stream struct {
-	Active, Connected, Partial bool
-	Message, Updated           string
-	Frames, Missing            int
-	Left, Top, Step            int
-	Track                      []trace
-	Image                      bool
+	Active, Connected, Partial, Single, Auto, Finishing bool
+	Archived                                            string
+	Message, Updated                                    string
+	Frames, Missing                                     int
+	Left, Top, Step                                     int
+	Track                                               []trace
+	Image                                               bool
 }
 type snapshot struct {
 	Stream Stream
@@ -31,6 +32,8 @@ type observer struct {
 	release context.CancelFunc
 	done    chan struct{}
 	snap    snapshot
+	shot    snapshot
+	ready   chan struct{}
 }
 
 func (o *observer) load(dir string) {
@@ -38,15 +41,23 @@ func (o *observer) load(dir string) {
 	if err == nil {
 		json.Unmarshal(data, &o.snap)
 	}
+	if b, e := os.ReadFile(filepath.Join(dir, "frame.json")); e == nil {
+		json.Unmarshal(b, &o.shot)
+	}
+	o.snap.Stream.Single = false
+	o.snap.Stream.Auto = false
+	o.snap.Stream.Finishing = false
 	o.snap.Stream.Active = false
 	o.snap.Stream.Connected = false
 }
-func (o *observer) picture() []byte { o.mu.Lock(); defer o.mu.Unlock(); return o.snap.Image }
-func (o *observer) status() Stream  { o.mu.Lock(); defer o.mu.Unlock(); return o.snap.Stream }
+func (o *observer) latest() snapshot { o.mu.Lock(); defer o.mu.Unlock(); return o.shot }
+func (o *observer) picture() []byte  { o.mu.Lock(); defer o.mu.Unlock(); return o.snap.Image }
+func (o *observer) status() Stream   { o.mu.Lock(); defer o.mu.Unlock(); return o.snap.Stream }
 func (o *observer) stop() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.cancel != nil {
+		o.snap.Stream.Finishing = true
 		o.cancel()
 	}
 }
@@ -73,55 +84,94 @@ func (a *app) stream(b input) (any, error) {
 		o.stop()
 		return true, nil
 	}
-	if a.p.ID == 0 || b.Action != "start" || o.status().Active {
+	single := b.Action == "snapshot"
+	if a.p.ID == 0 || (!single && b.Action != "start") || o.status().Active {
 		return nil, errors.New("Проверьте состояние записи.")
 	}
 	c, err := a.open()
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
 	o.mu.Lock()
 	o.cancel = cancel
 	sub, release := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	o.release = release
 	o.done = done
+	o.ready = make(chan struct{})
+	o.snap.Stream.Single = single
+	o.snap.Stream.Archived = ""
 	o.snap.Stream.Active = true
 	o.snap.Stream.Message = "Ожидаем подписку M40"
 	o.mu.Unlock()
 	p, dir := a.p, a.dir
-	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir) }()
+	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir, single) }()
 	return true, nil
 }
-func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string) {
+func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single bool) {
 	defer c.Close()
 	var scan capture
-	var lastSaved string
+	var lastSaved, archived string
+	var lastErr error
+	var gotImage bool
 	onFrame := func(data string) {
 		f, err := decode(data)
-		if err != nil || !scan.accept(f) {
+		if err != nil {
+			lastErr = err
+			return
+		}
+		msg := "Запись из локальной сети"
+		if f.meta.Rism != "" && f.meta.Rism != lastSaved {
+			if name, e := saveArchive(dir, f); e == nil {
+				archived = name
+				lastSaved = f.meta.Rism
+				msg = "Снимок добавлен в архив"
+			} else {
+				lastErr = e
+			}
+		}
+		if !scan.accept(f) {
 			return
 		}
 		points, missing := scan.summary()
 		img, geo, _, _ := scan.canvas.render(false, !scan.key)
-		msg := "Запись из локальной сети"
-		if f.meta.Rism != "" && f.meta.Rism != lastSaved {
-			if archive(dir, f) == nil {
-				lastSaved = f.meta.Rism
-				msg = "Снимок добавлен в архив"
+		if len(img) == 0 && archived != "" {
+			if pl, e := readPlan(filepath.Join(dir, "maps", archived)); e == nil && pl != nil {
+				img = pl.png
+				geo = pl.info
+				points = nil
 			}
 		}
+
 		st := Stream{Left: geo.Left, Top: geo.Top, Step: geo.Step, Active: true, Connected: true, Track: points, Frames: len(scan.seen), Missing: missing, Updated: time.Now().Format("02.01 15:04:05.000"), Image: len(img) > 0, Message: msg, Partial: !scan.key || missing > 0 || scan.unaligned}
+		st.Archived = archived
 		snap := snapshot{st, img}
+		if len(img) > 0 {
+			gotImage = true
+			still := snap
+			still.Stream.Active = false
+			still.Stream.Connected = false
+			if err := store(filepath.Join(dir, "frame.json"), still); err != nil {
+				lastErr = errors.New("Ошибка сохранения кадра.")
+			}
+			o.mu.Lock()
+			o.shot = still
+			o.mu.Unlock()
+		}
+		if single {
+			return
+		}
 		if store(filepath.Join(dir, "route.json"), snap) != nil {
 			snap.Stream.Message = "Не удалось сохранить запись"
 		}
 		o.mu.Lock()
+		snap.Stream.Auto = o.snap.Stream.Auto
+		snap.Stream.Finishing = o.snap.Stream.Finishing
 		o.snap = snap
 		o.mu.Unlock()
 	}
-	ready := make(chan struct{})
+	ready := o.ready
 	events := make(chan string, 32)
 	stopped := make(chan error, 1)
 	go func() {
@@ -130,7 +180,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 			o.snap.Stream.Connected = true
 			o.snap.Stream.Message = "Ждём первый кадр M40"
 			o.mu.Unlock()
-			close(ready)
+			close(o.ready)
 		}, func(data string) {
 			select {
 			case events <- data:
@@ -141,7 +191,10 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 	request := func(final bool) {
 		d, e := connect(p.IP, p.Token, p.ID)
 		if e == nil {
-			val, _ := robot.Frame(d, final)
+			val, e := robot.Frame(d, final)
+			if e != nil {
+				lastErr = e
+			}
 			d.Close()
 			if val != "" {
 				onFrame(val)
@@ -149,6 +202,9 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 		}
 	}
 	var err error
+	monitor := time.NewTicker(12 * time.Second)
+	defer monitor.Stop()
+	home := returnWatch{}
 	stop := ctx.Done()
 	connected := false
 	var grace <-chan time.Time
@@ -160,18 +216,38 @@ listening:
 		case <-ready:
 			ready = nil
 			connected = true
-			request(false)
+			if single {
+				request(true)
+				grace = time.After(10 * time.Second)
+			} else {
+				request(false)
+			}
+		case <-monitor.C:
+			if stop != nil && o.status().Auto {
+				d, e := connect(p.IP, p.Token, p.ID)
+				if e == nil {
+					s, e := robot.Read(d)
+					d.Close()
+					if e == nil && home.finished(s) {
+						o.stop()
+					}
+				}
+			}
 		case data := <-events:
 			onFrame(data)
 		case <-stop:
 			stop = nil
-			if connected {
+			if connected && !single {
 				request(true)
 				grace = time.After(5 * time.Second)
 			} else {
 				release()
 			}
 		case <-grace:
+			if single {
+				release()
+				continue
+			}
 			// Only request missed deltas after the user finishes recording.
 			lost := scan.base - 1
 			if repairs < 6 && scan.started {
@@ -213,29 +289,109 @@ listening:
 	st := &o.snap.Stream
 	st.Active = false
 	st.Connected = false
+	st.Single = false
+	st.Finishing = false
+	st.Auto = false
+	st.Archived = archived
 	st.Message = "Запись завершена"
 	if !scan.started {
 		st.Message = "Новых кадров нет. Предыдущая запись сохранена."
 	}
+	if single {
+		st.Message = "M40 не прислал кадр. Попробуйте запись во время движения."
+		if gotImage {
+			st.Message = "Кадр карты получен."
+		}
+	}
+	if archived != "" {
+		st.Message = "Снимок добавлен в архив"
+	} else if lastErr != nil {
+		st.Message = lastErr.Error()
+	}
 	if err != nil {
 		st.Message = err.Error()
 	}
-	if scan.started {
+	if !single && scan.started {
 		store(filepath.Join(dir, "route.json"), o.snap)
 	}
 }
-func (a *app) mapping(c robot.Device, s robot.State, b input) (any, error) {
+
+// A map survey owns only the subscription it started.
+type returnWatch struct {
+	away  bool
+	polls int
+}
+
+func (w *returnWatch) finished(s robot.State) bool {
+	v := s.Values
+	w.polls++
+	if v["status"] == 11 || v["task"] == 5 || v["status"] == 5 {
+		w.away = true
+	}
+	return (w.away || w.polls >= 5) && robot.Ready(s) && (v["status"] == 6 || v["status"] == 13)
+}
+func (a *app) mapping(ctx context.Context, c robot.Device, s robot.State, b input) (any, error) {
+	owned := false
 	if b.Action == "survey" {
-		if !a.watch.status().Connected {
-			return nil, errors.New("Сначала подключите запись маршрута.")
+		if !robot.CanSurvey(s) {
+			return nil, errors.New("Для старта нужны база, заряд от 30% и свободная станция.")
+		}
+		o := &a.watch
+		current := o.status()
+		if current.Single || current.Finishing {
+			return nil, errors.New("Дождитесь завершения записи.")
+		}
+		if !current.Active {
+			if _, e := a.stream(input{Action: "start"}); e != nil {
+				return nil, e
+			}
+			owned = true
+		}
+		wait := time.NewTimer(11 * time.Second)
+		defer wait.Stop()
+		select {
+		case <-o.ready:
+		case <-o.done:
+		case <-wait.C:
+		case <-ctx.Done():
+		}
+		abort := func() {
+			if owned {
+				o.stop()
+			}
+		}
+		st := o.status()
+		if !st.Connected || st.Finishing || ctx.Err() != nil {
+			abort()
+			return nil, errors.New("Запись не подключена. " + st.Message)
+		}
+		var err error
+		s, err = robot.Read(c)
+		if err != nil || !robot.CanSurvey(s) || ctx.Err() != nil || !o.status().Connected {
+			abort()
+			return nil, errors.New("Состояние изменилось. Проверьте M40 и запись.")
 		}
 		pr := a.p
 		pr.Verified = false
-		if err := a.save(pr); err != nil {
+		if err = a.save(pr); err != nil {
+			abort()
 			return nil, err
 		}
 	}
+	if ctx.Err() != nil {
+		if owned {
+			a.watch.stop()
+		}
+		return nil, ctx.Err()
+	}
 	err := robot.Mapping(c, s, b.Action)
+	if owned {
+		a.watch.mu.Lock()
+		if a.watch.snap.Stream.Active {
+			a.watch.snap.Stream.Auto = true
+		}
+		a.watch.mu.Unlock()
+	}
 	a.record(b.Action, err)
 	return err == nil, err
 }

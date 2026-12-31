@@ -29,7 +29,7 @@ func TestCommands(t *testing.T) {
 		t.Fatal("battery")
 	}
 	f.action = ""
-	if ChangeMap(f, s, nil, true) == nil || f.action != "" {
+	if ChangeMap(f, s, nil, true, func() error { t.Fatal("preflight"); return nil }) == nil || f.action != "" {
 		t.Fatal("lift unavailable")
 	}
 	delete(s.Values, "task")

@@ -53,7 +53,7 @@ func Rooms(d Device, s State, ids []int) error {
 	_, err := action(d, 4, 1, arg{1, 18}, arg{10, string(data)})
 	return err
 }
-func ChangeMap(d Device, s State, payload any, carpet bool) error {
+func ChangeMap(d Device, s State, payload any, carpet bool, beforeSend func() error) error {
 	if !Ready(s) {
 		return changed
 	}
@@ -65,6 +65,9 @@ func ChangeMap(d Device, s State, payload any, carpet bool) error {
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
+		return err
+	}
+	if err := beforeSend(); err != nil {
 		return err
 	}
 	out, err := action(d, 6, 2, arg{4, string(data)})
@@ -128,16 +131,19 @@ func Allowed(d Device, clock string) error {
 	}
 	return nil
 }
+func CanSurvey(s State) bool {
+	v := s.Values
+	wash, ok := v["washing"]
+	return Ready(s) && (v["status"] == 6 || v["status"] == 13) && v["battery"] >= 30 && ok && wash == 0
+}
 func Mapping(d Device, s State, op string) error {
 	v := s.Values
 	paused := v["status"] == 3 && v["task"] == 5
 	active := v["status"] == 11
 	switch {
-	case op == "survey" && Ready(s) && (v["status"] == 6 || v["status"] == 13) && v["battery"] >= 30:
-		if wash, ok := v["washing"]; ok && wash == 0 {
-			_, err := action(d, 4, 1, arg{1, 21})
-			return err
-		}
+	case op == "survey" && CanSurvey(s):
+		_, err := action(d, 4, 1, arg{1, 21})
+		return err
 	case op == "pauseMap" && active:
 		_, err := action(d, 2, 14)
 		return err

@@ -71,7 +71,9 @@ func (p *Plan) describe() {
 			}
 		}
 	}
+	p.Editable = p.Usable && len(p.Rooms) > 0
 	if p.scene.Pending {
+		p.Pending = true
 		p.Usable = false
 	}
 }
@@ -120,7 +122,9 @@ func (p *Plan) modify(b input) (Scene, error) {
 		}
 		s.Names[b.Room] = label
 	case "zone", "draft":
-		z, e := p.area(b.Rect, b.Repeat)
+		local := *p
+		local.Usable = p.Editable
+		z, e := local.area(b.Rect, b.Repeat)
 		if e != nil {
 			return s, e
 		}
@@ -178,7 +182,7 @@ func (p *Plan) modify(b input) (Scene, error) {
 }
 func (a *app) saveScene(s Scene) (any, error) {
 	p, err := compose(a.mapDir(), &s)
-	if err != nil || p == nil || p.source != s.Source || !s.Pending && (!p.Usable || len(p.Rooms) == 0) {
+	if err != nil || p == nil || p.source != s.Source || !p.Editable {
 		return nil, invalidEdit
 	}
 	if err = store(filepath.Join(a.mapDir(), "local.json"), s); err != nil {
@@ -187,6 +191,6 @@ func (a *app) saveScene(s Scene) (any, error) {
 	a.plan = p
 	pr := a.p
 	pr.PlanHash = p.Hash
-	pr.Verified = p.Usable
+	pr.Verified = pr.Verified && a.p.PlanHash != "" && p.Usable
 	return p, a.save(pr)
 }

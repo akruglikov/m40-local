@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/akruglikov/m40-local/internal/robot"
+	"path/filepath"
 	"slices"
 	"strconv"
 )
@@ -108,6 +109,21 @@ func (p *Plan) native(b input) (Scene, map[string]any, error) {
 	if !slices.Contains([]string{"line", "rect", "mop", "addcpt"}, key) || s.VW == nil {
 		return s, nil, errors.New("Нет данных о зонах M40. Обновите снимок перед отправкой.")
 	}
+	parent, keys := "vw", []string{"line", "rect", "mop"}
+	if key == "addcpt" {
+		parent, keys = "cpt", []string{"addcpt", "nocpt"}
+	}
+	// The robot replaces the whole group. Only an explicit [] means empty.
+	for _, k := range keys {
+		if s.VW[k] == nil {
+			return s, nil, errors.New("Снимок неполный. Для защиты зон M40 отправка отключена. Получите новый план.")
+		}
+		for _, item := range s.VW[k] {
+			if len(item) < 4 {
+				return bad()
+			}
+		}
+	}
 	items := s.VW[key]
 	if b.Index != nil {
 		i := *b.Index
@@ -143,10 +159,6 @@ func (p *Plan) native(b input) (Scene, map[string]any, error) {
 		items = append(items, c)
 	}
 	s.VW[key] = items
-	parent, keys := "vw", []string{"line", "rect", "mop"}
-	if key == "addcpt" {
-		parent, keys = "cpt", []string{"addcpt", "nocpt"}
-	}
 	group := map[string][][]int{}
 	for _, k := range keys {
 		group[k] = append([][]int{}, s.VW[k]...)
@@ -158,8 +170,26 @@ func (a *app) syncMap(d robot.Device, state robot.State, b input) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = robot.ChangeMap(d, state, payload, b.Action == "addcpt" && b.Index == nil); err != nil {
+	// Write the old geometry as pending only after the robot preflight.
+	// Its new hash invalidates the previous verification even across a crash.
+	err = robot.ChangeMap(d, state, payload, b.Action == "addcpt" && b.Index == nil, func() error {
+		pending := a.plan.copyScene()
+		pending.Pending = true
+		p, e := compose(a.mapDir(), &pending)
+		if e != nil || p == nil || !p.Editable {
+			return invalidEdit
+		}
+		if e = store(filepath.Join(a.mapDir(), "local.json"), pending); e != nil {
+			return e
+		}
+		a.plan = p
+		return nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	if sc.Pending {
+		return a.plan, nil
 	}
 	return a.saveScene(sc)
 }
