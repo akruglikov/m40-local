@@ -14,6 +14,7 @@ import (
 )
 
 type Stream struct {
+	Requested                                           bool
 	Active, Connected, Partial, Single, Auto, Finishing bool
 	Archived                                            string
 	Message, Updated                                    string
@@ -27,6 +28,7 @@ type snapshot struct {
 	Image  []byte
 }
 type observer struct {
+	gallery gallery
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	release context.CancelFunc
@@ -43,6 +45,9 @@ func (o *observer) load(dir string) {
 	}
 	if b, e := os.ReadFile(filepath.Join(dir, "frame.json")); e == nil {
 		json.Unmarshal(b, &o.shot)
+	}
+	if err := o.gallery.load(dir, o.shot); err != nil {
+		o.snap.Stream.Message = "Не удалось открыть историю снимков."
 	}
 	o.snap.Stream.Single = false
 	o.snap.Stream.Auto = false
@@ -100,20 +105,26 @@ func (a *app) stream(b input) (any, error) {
 	o.release = release
 	o.done = done
 	o.ready = make(chan struct{})
+	previous := o.snap
+	if !single {
+		o.snap = snapshot{}
+	}
+	o.snap.Stream.Requested = single
 	o.snap.Stream.Single = single
 	o.snap.Stream.Archived = ""
 	o.snap.Stream.Active = true
 	o.snap.Stream.Message = "Ожидаем подписку M40"
 	o.mu.Unlock()
 	p, dir := a.p, a.dir
-	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir, single) }()
+	go func() { defer close(done); defer release(); o.listen(ctx, sub, release, c, p, dir, single, previous) }()
 	return true, nil
 }
-func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single bool) {
+func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, c *miio.Client, p profile, dir string, single bool, previous snapshot) {
 	defer c.Close()
 	var scan capture
 	var lastSaved, archived string
 	var lastErr error
+	var saveErr error
 	var gotImage bool
 	onFrame := func(data string) {
 		f, err := decode(data)
@@ -121,7 +132,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 			lastErr = err
 			return
 		}
-		msg := "Запись из локальной сети"
+		msg := "Записываем маршрут"
 		if f.meta.Rism != "" && f.meta.Rism != lastSaved {
 			if name, e := saveArchive(dir, f); e == nil {
 				archived = name
@@ -152,8 +163,11 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 			still := snap
 			still.Stream.Active = false
 			still.Stream.Connected = false
+			if err := o.gallery.add(dir, time.Now(), still, o.latest()); err != nil {
+				saveErr = errors.New("Не удалось сохранить снимок в историю.")
+			}
 			if err := store(filepath.Join(dir, "frame.json"), still); err != nil {
-				lastErr = errors.New("Ошибка сохранения кадра.")
+				saveErr = errors.New("Ошибка сохранения кадра.")
 			}
 			o.mu.Lock()
 			o.shot = still
@@ -178,7 +192,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 		stopped <- c.Listen(sub, func() {
 			o.mu.Lock()
 			o.snap.Stream.Connected = true
-			o.snap.Stream.Message = "Ждём первый кадр M40"
+			o.snap.Stream.Message = "Запись включена. Ждём данные от M40."
 			o.mu.Unlock()
 			close(o.ready)
 		}, func(data string) {
@@ -208,6 +222,7 @@ func (o *observer) listen(ctx, sub context.Context, release context.CancelFunc, 
 	stop := ctx.Done()
 	connected := false
 	var grace <-chan time.Time
+	var retry <-chan time.Time
 	attempts := map[int]int{}
 	repairs := 0
 listening:
@@ -218,8 +233,14 @@ listening:
 			connected = true
 			if single {
 				request(true)
+				retry = time.After(5 * time.Second)
 				grace = time.After(10 * time.Second)
 			} else {
+				request(false)
+			}
+		case <-retry:
+			retry = nil
+			if !gotImage && archived == "" && sub.Err() == nil && ctx.Err() == nil {
 				request(false)
 			}
 		case <-monitor.C:
@@ -286,6 +307,10 @@ listening:
 	o.cancel()
 	o.cancel = nil
 	o.release = nil
+	if !single && !scan.started {
+		o.snap = previous
+		o.snap.Stream.Requested = false
+	}
 	st := &o.snap.Stream
 	st.Active = false
 	st.Connected = false
@@ -295,21 +320,24 @@ listening:
 	st.Archived = archived
 	st.Message = "Запись завершена"
 	if !scan.started {
-		st.Message = "Новых кадров нет. Предыдущая запись сохранена."
+		st.Message = "M40 не передал маршрут. Предыдущие данные сохранены."
 	}
 	if single {
-		st.Message = "M40 не прислал кадр. Попробуйте запись во время движения."
+		st.Message = "M40 не передал изображение карты. На базе это возможно. Повторите запрос во время уборки."
 		if gotImage {
-			st.Message = "Кадр карты получен."
+			st.Message = "Снимок карты получен."
 		}
 	}
-	if archived != "" {
-		st.Message = "Снимок добавлен в архив"
-	} else if lastErr != nil {
+	if lastErr != nil && (!single || !gotImage) {
 		st.Message = lastErr.Error()
+	} else if archived != "" {
+		st.Message = "Снимок добавлен в архив"
 	}
 	if err != nil {
 		st.Message = err.Error()
+	}
+	if saveErr != nil {
+		st.Message = saveErr.Error()
 	}
 	if !single && scan.started {
 		store(filepath.Join(dir, "route.json"), o.snap)

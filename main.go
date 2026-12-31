@@ -70,6 +70,7 @@ type view struct {
 	Clock, Storage string
 	Weekday        int
 	Stream, Frame  Stream
+	Shots          []shotInfo
 }
 
 func (a *app) view(s *robot.State) view {
@@ -77,7 +78,7 @@ func (a *app) view(s *robot.State) view {
 	if a.bookErr != nil {
 		problem = "Журнал недоступен. Расписание остановлено."
 	}
-	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Weekday: (int(time.Now().Weekday()) + 6) % 7, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Frame: a.watch.latest().Stream, Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
+	return view{Maps: maps(a.dir), Current: a.p.Map, Log: a.book, Weekday: (int(time.Now().Weekday()) + 6) % 7, Clock: time.Now().Format("15:04 MST"), Storage: problem, Stream: a.watch.status(), Frame: a.watch.latest().Stream, Shots: a.watch.gallery.list(), Paired: a.p.ID != 0, IP: a.p.IP, ID: a.p.ID, State: s, Plan: a.plan, Ready: a.plan != nil && a.plan.Usable && a.p.Verified && a.p.PlanHash == a.plan.Hash}
 }
 func (a *app) execute(path string, b input) (any, error) {
 	return a.dispatch(context.Background(), path, b)
@@ -266,12 +267,21 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/frame" || r.URL.Path == "/api/plan" || r.URL.Path == "/api/survey" {
+		var selector struct{ Label string }
+		if r.URL.Path == "/api/frame" && r.ContentLength != 0 {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&selector); err != nil {
+				http.Error(w, "selector", 400)
+				return
+			}
+		}
 		a.mu.Lock()
 		var data []byte
 		if r.URL.Path == "/api/plan" && a.plan != nil {
 			data = a.plan.png
 		} else if r.URL.Path == "/api/survey" {
 			data = a.watch.picture()
+		} else if selector.Label != "" {
+			data = a.watch.gallery.image(a.dir, selector.Label)
 		} else if r.URL.Path == "/api/frame" {
 			data = a.watch.latest().Image
 		}

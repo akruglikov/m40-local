@@ -21,7 +21,10 @@ function note(t='',ok=false){text('notice',t);$('notice').className=ok?'ok':'';s
 async function api(path,data={}){
  const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(data),signal:AbortSignal.timeout(33000)})
  if(r.status===401){sessionStorage.removeItem('m40');show('login',true);show('dashboard',false);show('setup',false);text('link','Нет доступа');throw Error('Откройте ссылку из окна сервера.')}
- if((path==='plan'||path==='survey'||path==='frame')&&r.ok)return r.blob()
+ if(path==='plan'||path==='survey'||path==='frame'){
+  if(!r.ok)throw Error(tr('Снимок недоступен. Обновите список.'))
+  return r.blob()
+ }
  const value=await r.json()
  if(!r.ok)throw Error(value.Error||'Проверьте параметры запроса.')
  return value
@@ -75,7 +78,7 @@ async function renderPlan(){
  show('tools',edit);show('source',p);show('board',p);show('zones',edit)
  text('source',p?.Pending?'Локальная копия':profile.Ready?'Сверено':'Снимок')
  show('verify',p?.Usable&&!profile.Ready)
- if(!p){text('guide','Получите кадр или постройте новую карту.');return}
+ if(!p){text('guide','Запросите снимок карты или постройте новый план.');return}
  text('guide',p.Pending&&p.Editable?'Доступны правки локальной копии. Для уборки по комнатам и зонам получите свежий план, откройте его в архиве и сверьте.':!p.Usable?'Снимок без координат. Получите новый план.':'Сверьте этаж, комнаты и базу.')
  if(loaded!==p.Hash){
  points=[];setupEditor(p)

@@ -5,7 +5,7 @@ const roomTools=['rooms','merge','split','name','sendName','boundary']
 const polygons=['boundary','outline','keep']
 const names={line:'Стена',mop:'Без влажной уборки',rect:'Запретная зона',addcpt:'Ковёр',nocpt:'Исключение ковра',patch:'Граница',mirror:'Зеркало',zone:'Частая зона',draft:'Черновик ковра'}
 const commandNames={survey:'Построить новую карту',pauseMap:'Пауза построения',resumeMap:'Продолжить построение',finishMap:'Завершить построение',start:'Уборка квартиры',areas:'Уборка зоны',rooms:'Уборка комнат',dock:'На базу',pause:'Пауза',resume:'Продолжение',wash:'Продолжение промывки'}
-let preview=null,scanLoaded='',jobMap=''
+let preview=null,jobMap=''
 const roomIDs=()=>checked('rooms')
 function pointLimit(){
  if(polygons.includes(tool()))return 128
@@ -102,6 +102,7 @@ function change(path,body){
   if(['sync','scene','mapping'].includes(path))await new Promise(r=>setTimeout(r,3100))
   await render(await api('state'))
   if(path==='sync'&&profile.Plan?.Pending){note('Требуется синхронизация');return}
+  if(path==='stream')return
   note(({edit:'Правка сохранена на сервере.',sync:'M40 принял изменения.',schedule:'Сценарии сохранены.',select:'План открыт для сверки.',scene:'M40 принял команду.',mapping:'M40 принял команду.'})[path]||'Запрос принят.',true)
  })
 }
@@ -233,29 +234,108 @@ function whySurvey(p){
  return ''
 }
 $('listen').onclick=()=>change('stream',{Action:profile.Stream.Active?'stop':'start'})
-$('requestPlan').onclick=$('requestShot').onclick=()=>{
- $('feed').scrollIntoView({block:'center'})
- change('stream',{Action:'snapshot'})
-}
-$('enlarge').onclick=()=>{
- text('viewerTitle',$('scan').hidden?'Маршрут':'Кадр карты')
- const copy=$('scanBox').cloneNode(true)
- copy.removeAttribute('id')
- copy.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'))
- $('fullImage').replaceChildren(copy)
- $('viewer').showModal()
-}
+$('requestPlan').onclick=()=>$('shots').scrollIntoView({block:'start'})
+$('requestShot').onclick=()=>change('stream',{Action:'snapshot'})
 $('closeFrame').onclick=()=>$('viewer').close()
+let viewerVersion=0,album=[],shotIndex=0,listKey=''
+function clearViewer(){
+ viewerVersion++
+ if($('scan').src)URL.revokeObjectURL($('scan').src)
+ $('scan').removeAttribute('src')
+ show('scan',false);$('scanTrack').setAttribute('hidden','')
+ $('scanTrack').replaceChildren()
+}
+$('viewer').onclose=clearViewer
+function showViewer(title,caption){
+ clearViewer()
+ text('viewerTitle',title);text('viewerCaption',caption)
+ if(!$('viewer').open)$('viewer').showModal()
+}
+async function viewerImage(path,body={}){
+ const version=viewerVersion
+ try{
+  const blob=await api(path,body)
+  if(version!==viewerVersion)return false
+  $('scan').src=URL.createObjectURL(blob)
+  await $('scan').decode()
+  if(version!==viewerVersion)return false
+  show('scan',true)
+  return true
+ }catch{
+  if(version===viewerVersion)text('viewerCaption','Снимок недоступен. Обновите список.')
+  return false
+ }
+}
+function openShot(index){
+ const shot=album[index]
+ if(!shot)return
+ shotIndex=index
+ showViewer(shot.Partial?'Фрагмент карты':'Снимок карты',shot.Updated+' · '+(index+1)+' / '+album.length)
+ show('shotNav',album.length>1)
+ $('newer').disabled=index===0
+ $('older').disabled=index===album.length-1
+ viewerImage('frame',{Label:shot.ID})
+}
+$('newer').onclick=()=>openShot(shotIndex-1)
+$('older').onclick=()=>openShot(shotIndex+1)
+$('enlarge').onclick=async()=>{
+ const s=profile.Stream
+ if(!s.Track?.length)return
+ showViewer('Маршрут уборки',[s.Updated,$('pointCount').textContent,!s.Image?tr('Показаны только точки пути.'):null].filter(Boolean).join(' · '))
+ show('shotNav',false)
+ const svg=$('scanTrack')
+ if(s.Image&&s.Step){
+  if(!await viewerImage('survey'))return
+  svg.setAttribute('viewBox',[0,0,$('scan').naturalWidth,$('scan').naturalHeight].join(' '))
+ }else{
+  const xs=s.Track.map(q=>q.X),ys=s.Track.map(q=>-q.Y)
+  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
+  const span=Math.max(w,h,300)*1.15
+  svg.setAttribute('viewBox',[x+(w-span)/2,y+(h-span)/2,span,span].join(' '))
+ }
+ let d='',prev=null
+ for(const q of s.Track){
+  const x=s.Image?(q.X-s.Left)/s.Step:q.X,y=s.Image?(s.Top-q.Y)/s.Step:-q.Y
+  const gap=q.Gap||prev?.Map!==q.Map||prev?.Step!==q.Step
+  d+=(gap?'M':'L')+x+' '+y+' l0 0 '
+  prev=q
+ }
+ const path=document.createElementNS(svg.namespaceURI,'path')
+ path.setAttribute('d',d);path.setAttribute('vector-effect','non-scaling-stroke')
+ svg.replaceChildren(path);svg.removeAttribute('hidden')
+}
+function recordings(p){
+ const s=p.Stream, shots=p.Shots||[],recording=s.Active&&!s.Single
+ const count=s.Track?.length||0
+ const ok=s.Track?.some(q=>q.Map===p.Plan?.MapID&&q.Step===p.Plan?.Step)
+ show('routeToggle',ok)
+ text('shotCount',String(shots.length))
+ text('shotResult',s.Single?'Запрашиваем снимок…':recording?'Снимки сохраняются во время записи.':s.Requested?s.Message:'')
+ show('noShots',!shots.length&&!s.Active&&!s.Requested)
+ show('shotLimit',shots.length>0)
+ $('requestShot').disabled=s.Active||!p.State
+ const ids=shots.map(f=>f.ID).join(',')
+ if(ids!==listKey){
+  listKey=ids
+  $('shotList').replaceChildren()
+  shots.forEach((f,i)=>choice('shotList',f.Updated+' · '+tr(f.Partial?'Фрагмент карты':'Снимок карты'),()=>{
+   album=shots;openShot(i)
+  }))
+ }
+ text('feed',s.Single||s.Requested?'':s.Finishing?'Завершаем запись…':s.Message||'')
+ text('listen',recording?'Завершить запись':'Записать маршрут')
+ $('listen').disabled=s.Single||s.Finishing||(!s.Active&&!p.State)
+ text('routeHelp',recording?(s.Auto?'Запись завершится после возврата на базу.':'После уборки завершите запись. Это не остановит робота.'):'Запись сохраняет путь робота и доступные снимки карты. Включите её до уборки, затем запустите уборку на вкладке «Дом».')
+ show('routeInfo',count>0)
+ text('pointCount',tr('Точек пути')+' · '+count)
+ text('routeStamp',(s.Updated||'').slice(0,14))
+ text('routeHint',!ok&&!s.Image?'К этой записи нет подходящей карты. Видны только точки пути.':ok?'Включите «Маршрут» на плане квартиры.':'')
+}
 async function panel(p){
  home(p);routines(p)
  show('guide',!p.Ready)
  const s=p.Stream,v=p.State?.Values||{}
- const ok=s.Track?.some(q=>q.Map===p.Plan?.MapID&&q.Step===p.Plan?.Step)
- show('routeToggle',ok)
- text('feed',[tr(s.Single?'Запрашиваем кадр…':s.Finishing?'Завершаем запись…':s.Message||'Запись до ручной остановки'),s.Frames?tr('Кадров')+' '+s.Frames:'',s.Partial?tr('Неполная карта'):'',s.Track?.length&&!ok?tr('Маршрут не привязан к текущему плану.'):''].filter(Boolean).join(' · '))
- text('listen',s.Active?'Завершить запись':'Начать запись')
- $('listen').disabled=s.Single||s.Finishing||(!s.Active&&!p.State)
- for(const id of ['requestShot','requestPlan'])$(id).disabled=s.Active||!p.State
+ recordings(p)
  show('planActions',true)
  text('mapping','')
  const active=v.status===11,paused=v.status===3&&v.task===5,why=whySurvey(p)
@@ -272,47 +352,5 @@ async function panel(p){
   const title=Label?Label.slice(0,19).replace('_',' '):tr('Исходный план')
   if(Label===p.Current)line('archives',title+' · '+tr('Открыт'))
   else choice('archives',(Label===s.Archived?tr('Снимок M40')+' · ':'')+title,()=>{if(confirm(tr('Открыть этот план для сверки?')))change('select',{Label})})
- }
- const f=p.Frame?.Image?p.Frame:s
- const traceOnly=!f.Image&&s.Track?.length
- show('scanBox',f.Image||traceOnly);show('enlarge',f.Image||traceOnly)
- show('scan',f.Image)
- if(traceOnly){
-  text('shotStamp',tr('Маршрут')+' · '+s.Updated)
-  text('enlarge','Открыть маршрут')
-  const svg=$('scanTrack')
-  const pts=s.Track.filter(q=>q.Map===s.Track[0].Map&&q.Step===s.Track[0].Step)
-  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,d=''
-  for(const q of pts){
-   const x=q.X,y=-q.Y
-   minX=Math.min(minX,x);minY=Math.min(minY,y)
-   maxX=Math.max(maxX,x);maxY=Math.max(maxY,y)
-   d+=(q.Gap||!d?'M':'L')+x+' '+y+' l0 0 '
-  }
-  const w=Math.max(maxX-minX,maxY-minY,300)*1.2
-  svg.setAttribute('viewBox',[(maxX+minX-w)/2,(maxY+minY-w)/2,w,w].join(' '))
-  const path=document.createElementNS(svg.namespaceURI,'path')
-  path.setAttribute('d',d)
-  path.setAttribute('vector-effect','non-scaling-stroke')
-  svg.replaceChildren(path)
-  return
- }
- text('enlarge','Открыть кадр')
- text('shotStamp',f.Image?tr(f.Partial?'Фрагмент':'Кадр карты')+' · '+f.Updated:'')
- if(f.Image&&scanLoaded!==f.Updated){
-  const url=URL.createObjectURL(await api(f===s?'survey':'frame'))
-  if(scanLoaded)URL.revokeObjectURL($('scan').src)
-  $('scan').src=url
-  await $('scan').decode()
-  scanLoaded=f.Updated
-  const svg=$('scanTrack')
-  svg.setAttribute('viewBox',[0,0,$('scan').naturalWidth,$('scan').naturalHeight].join(' '))
-  svg.replaceChildren()
-  if(f.Step){
-   let d=''
-   for(const q of f.Track||[])d+=(q.Gap||!d?'M':'L')+(q.X-f.Left)/f.Step+' '+(f.Top-q.Y)/f.Step+' '
-   const path=document.createElementNS(svg.namespaceURI,'path')
-   path.setAttribute('d',d);svg.append(path)
-  }
  }
 }
