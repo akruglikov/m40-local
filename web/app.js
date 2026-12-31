@@ -4,7 +4,7 @@ const statuses={1:'Идёт уборка',2:'В ожидании',3:'Пауза'
 const tasks={0:'Нет активной задачи',1:'Вся квартира',2:'Уборка зоны',3:'Уборка комнат',4:'Точечная уборка',5:'Построение карты',6:'Вся квартира на паузе',7:'Зона на паузе',8:'Комнаты на паузе',31:'Вся квартира',32:'Уборка зоны',33:'Уборка комнат'}
 const base=['Ожидание','Промывка','Сушка','Возврат','Пауза','Подготовка','Подача воды','К сушке']
 const options={mode:['Сухая','Влажная','Сухая и влажная','Сначала сухая'],power:['Тихая','Обычная','Высокая','Турбо'],water:['Низкая','Средняя','Высокая']}
-const text=(id,t)=>$(id).textContent=t
+const text=(id,t)=>$(id).textContent=tr(t)
 const show=(id,on)=>$(id).hidden=!on
 const key=location.hash.slice(1)||sessionStorage.getItem('m40')
 const mobileRole=new URLSearchParams(location.search).get('role')
@@ -21,7 +21,7 @@ function note(t='',ok=false){text('notice',t);$('notice').className=ok?'ok':'';s
 async function api(path,data={}){
  const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(data),signal:AbortSignal.timeout(33000)})
  if(r.status===401){sessionStorage.removeItem('m40');show('login',true);show('dashboard',false);show('setup',false);text('link','Нет доступа');throw Error('Откройте ссылку из окна сервера.')}
- if((path==='plan'||path==='survey')&&r.ok)return r.blob()
+ if((path==='plan'||path==='survey'||path==='frame')&&r.ok)return r.blob()
  const value=await r.json()
  if(!r.ok)throw Error(value.Error||'Проверьте параметры запроса.')
  return value
@@ -37,7 +37,7 @@ function connectForm(on){
  text('results','');show('cancel',profile.Paired)
 }
 function choice(parent,name,fn){
- const b=document.createElement('button');b.type='button';b.textContent=name;b.className='light';b.onclick=fn;$(parent).append(b)
+ const b=document.createElement('button');b.type='button';b.textContent=['quick','saved'].includes(parent)?name:tr(name);b.className='light';b.onclick=fn;$(parent).append(b)
 }
 function rectangle(){
  if(points.length!==4)return null
@@ -61,7 +61,7 @@ function draw(){
  $('clean').disabled=!r||!idle()||!profile.Ready||busy
 }
 $('ink').onclick=e=>{
- if(!profile.Ready||busy)return
+ if(!(profile.Ready||profile.Plan?.Pending&&profile.Plan.Editable)||busy)return
  const rect=e.currentTarget.getBoundingClientRect(),p=profile.Plan
  if(!pointLimit())return
  if(points.length>=pointLimit())points=[]
@@ -71,10 +71,12 @@ $('ink').onclick=e=>{
 $('clear').onclick=()=>{points=[];resetPreview();draw()}
 async function renderPlan(){
  const p=profile.Plan
- show('tools',p&&profile.Ready);show('source',p);show('board',p);show('zones',p&&profile.Ready)
+ const edit=p&&(profile.Ready||p.Pending&&p.Editable)
+ show('tools',edit);show('source',p);show('board',p);show('zones',edit)
+ text('source',p?.Pending?'Локальная копия':profile.Ready?'Сверено':'Снимок')
  show('verify',p?.Usable&&!profile.Ready)
- if(!p){text('guide',mobileRole==='direct'?'Откройте раздел построения карты. Не закрывайте приложение во время записи.':'Чтобы перенести план из версии 1.6, скопируйте plan.png и edits.json из одной резервной копии в каталог данных и перезапустите сервер.');return}
- text('guide',!p.Usable?'Только просмотр. Нет подтверждённых координат для этого снимка.':!profile.Ready?'Сверьте этаж, границы и положение базы перед уборкой по координатам.':'Коснитесь двух противоположных углов зоны или выберите сохранённую зону.')
+ if(!p){text('guide','Получите кадр или постройте новую карту.');return}
+ text('guide',p.Pending&&p.Editable?'Доступны правки локальной копии. Для уборки по комнатам и зонам получите свежий план, откройте его в архиве и сверьте.':!p.Usable?'Снимок без координат. Получите новый план.':'Сверьте этаж, комнаты и базу.')
  if(loaded!==p.Hash){
  points=[];setupEditor(p)
  const img=URL.createObjectURL(await api('plan'))
@@ -110,7 +112,7 @@ function restore(){
  dirty=false;buttons()
 }
 for(const [id,names] of Object.entries(options)){
- names.forEach((s,i)=>$(id).add(new Option(s,i+(id==='power'?0:1))))
+ names.forEach((s,i)=>$(id).add(new Option(tr(s),i+(id==='power'?0:1))))
  $(id).onchange=()=>{dirty=true;buttons()}
 }
 $('reset').onclick=restore
@@ -124,12 +126,12 @@ async function render(p){
  text('device',p.IP+' · ID '+p.ID)
  text('status',s?(statuses[v.status]||'Состояние '+v.status):'Робот недоступен')
  text('battery',v.battery===undefined?'':v.battery+' %')
- text('minutes',v.minutes===undefined?'—':v.minutes+' мин')
- text('area',v.area===undefined?'—':v.area+' м²')
+ text('minutes',v.minutes===undefined?'—':new Intl.NumberFormat(document.documentElement.lang,{style:'unit',unit:'minute',unitDisplay:'short'}).format(v.minutes))
+ text('area',v.area===undefined?'—':v.area+' m²')
  text('wash',base[v.washing]||'—')
- text('sub',p.Error||[tasks[v.task],options.mode[v.mode-1],options.power[v.power]].filter(Boolean).join(' · '))
+ text('sub',p.Error||[tasks[v.task],options.mode[v.mode-1],options.power[v.power]].filter(Boolean).map(tr).join(' · '))
  show('issues',s?.Issues.length);text('issues',s?.Issues.join('\n')||'')
- text('stamp','Проверка в '+new Date().toLocaleTimeString('ru'))
+ text('stamp',new Date().toLocaleTimeString(document.documentElement.lang))
  if(!dirty)restore()
  await renderPlan()
  await panel(p)
@@ -171,7 +173,7 @@ $('pair').onsubmit=e=>{
  })
 }
 $('verify').onclick=()=>{
- if(confirm('Этаж, комнаты и база совпадают с действующей картой этого M40? Иначе уборка может начаться в другом месте.'))run(async()=>render(await api('verify-plan',{Hash:profile.Plan.Hash})))
+ if(confirm(tr('Этаж, комнаты и база совпадают с действующей картой этого M40? Иначе уборка может начаться в другом месте.')))run(async()=>render(await api('verify-plan',{Hash:profile.Plan.Hash})))
 }
 function send(path,body){
  run(async()=>{
@@ -192,6 +194,6 @@ for(const b of document.querySelectorAll('[data-act]'))b.onclick=()=>{
  if(Action==='pause'||confirm(b.textContent+'?'))send('action',{Action,Task:profile.State.Values.task||0})
 }
 $('clean').onclick=()=>{
- if(rectangle()&&confirm('Начать уборку выделенной зоны?'))send('action',{Action:'areas',Rect:rectangle(),Repeat:Number($('repeat').value),Hash:profile.Plan.Hash})
+ if(rectangle()&&confirm(tr('Начать уборку выделенной зоны?')))send('action',{Action:'areas',Rect:rectangle(),Repeat:Number($('repeat').value),Hash:profile.Plan.Hash})
 }
 window.addEventListener('DOMContentLoaded',()=>{if(key)refresh();else{show('login',true);text('link','Нужна ссылка')}})

@@ -114,7 +114,7 @@ func (a *app) mobileServer(addr string) (func(), error) {
 		}
 	}()
 	pin := fingerprint(id.Certificate)
-	fmt.Printf("Личная ссылка для Android (храните в секрете)\nm40://%s/#%s.%s\n", ap, pin, id.Access)
+	a.androidLink = fmt.Sprintf("m40://%s/#%s.%s", ap, pin, id.Access)
 	stop := announce(ap, pin)
 	return func() { stop(); srv.Close() }, nil
 }

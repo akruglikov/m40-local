@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>M40 Local</title>
 <link rel="stylesheet" href="/app.css">
+<script defer src="/i18n.js"></script>
 <script defer src="/app.js"></script>
 <script defer src="/panel.js"></script>
 </head>
 <body>
-<header><strong><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"/><circle cx="18" cy="12" r="4"/><path d="M5 22 Q18 32 31 22"/></svg>M40 Local</strong><span id="link">Подключение…</span></header>
+<header><strong><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H3z"/><circle cx="12" cy="14" r="3"/></svg>M40 Local</strong>
+<div class="headbar"><span id="link">Подключение…</span><button class="txt" id="prefsBtn" aria-expanded="false" aria-controls="prefs" aria-label="Language / Theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 7h14M5 17h14"/></svg></button></div></header>
+<section id="prefs" class="row" hidden><label>Язык<select id="lang"></select></label><label>Тема<select id="theme"></select></label></section>
 <main>
 <button class="txt" id="modeMenu" hidden></button>
 <p id="notice" role="status" hidden></p>
-<section id="login" hidden><h1>Откройте личную ссылку</h1><p>При запуске M40 Local показывает ссылку в окне сервера. Используйте её целиком. После перезапуска сервера ссылка меняется.</p></section>
+<section id="login" hidden><h1>Откройте личную ссылку</h1><p>Используйте полную ссылку из окна сервера или из файла links.json в каталоге данных. После перезапуска сервера ссылка меняется.</p></section>
 <section id="setup" hidden>
 <small>Локальная сеть</small><h1 id="setupTitle">Подключение M40</h1>
 <p>Подключите робот к той же домашней сети. Выберите устройство из списка или введите его адрес.</p>
@@ -26,10 +29,34 @@
 <div class="row"><button id="cancel" type="button" class="light" hidden>Назад</button><button>Подключиться</button></div>
 </form></section>
 <div id="dashboard" hidden>
+<nav id="nav">
+<button data-page="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/></svg>Дом</button>
+<button data-page="floor"><svg viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>Карта</button>
+<button data-page="jobsPage"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg>Расписание</button>
+<button data-page="summary"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 16V9m6 7V4m6 12V7"/></svg>Сводка</button>
+</nav>
+<div class="grid page" id="home">
 <div class="stack">
-<section>
-<div class="line"><small>MIJIA M40</small><strong id="battery"></strong></div>
-<h1 id="status">Ожидание</h1><p id="sub"></p>
+<section id="hero"><div class="line"><div><small>MIJIA M40</small><h1 id="status">Ожидание</h1><strong id="battery"></strong></div>
+<svg id="robot" viewBox="0 0 160 160" aria-hidden="true">
+<defs>
+<linearGradient id="lid" x2=".7" y2="1"><stop stop-color="white"/><stop offset=".6" stop-color="#e4ecec"/><stop offset="1" stop-color="#b0c7c8"/></linearGradient>
+<linearGradient id="lip"><stop stop-color="#819999"/><stop offset=".35" stop-color="#e2edeb"/><stop offset="1" stop-color="#8aa4a4"/></linearGradient>
+</defs>
+<g transform="rotate(19 80 80)">
+<circle cx="80" cy="85" r="66" fill="#102f30"/>
+<circle cx="80" cy="82" r="66" fill="url(#lip)"/>
+<circle cx="80" cy="78" r="66" fill="url(#lid)" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="80" cy="78" r="61.5" fill="none" stroke="#bdcfce"/>
+<path d="M20 85h120" stroke="#c1d1d1"/><path d="M21 86h118" stroke="#f8ffff"/>
+<circle cx="80" cy="68" r="25" fill="#9db3b6" opacity=".45"/>
+<circle cx="80" cy="64" r="23" fill="#263c42"/><circle cx="80" cy="60" r="23" fill="url(#lid)" stroke="white"/>
+<circle cx="80" cy="60" r="18" stroke="#c9d4d4" fill="none"/>
+<path d="M75 62v-5h6q4 0 4 4v2m-5-4v4" stroke="#9bafae" fill="none" stroke-width="1.6"/>
+<rect x="65" y="23" width="30" height="8" rx="4" fill="#b8cccc"/><circle cx="74" cy="27" r="2" fill="white"/><circle cx="86" cy="27" r="2" fill="#09a97b"/>
+<path d="M70 139h20" stroke="#95abab" stroke-width="2"/>
+</g></svg>
+</div><p id="sub"></p>
 <div class="line metrics"><div><small>Убрано</small><b id="area">—</b></div><div><small>Время</small><b id="minutes">—</b></div><div><small>Станция</small><b id="wash">—</b></div></div>
 <div id="issues" role="alert" hidden></div>
 <div id="buttons">
@@ -42,23 +69,17 @@
 <form id="settings"><label>Режим<select id="mode"></select></label><label>Мощность<select id="power"></select></label><label>Влажность салфеток<select id="water"></select></label>
 <button id="apply" disabled>Применить</button></form>
 </section>
-<section><details><summary>Сценарии и расписание</summary>
-<p id="clock"></p><div id="jobs"></div>
-<details><summary>Создать сценарий</summary>
-<label>Название<input id="jobName" maxlength="40" placeholder="Например, после завтрака"></label>
-<label>Что убрать<select id="jobKind"><option value="all">Всю квартиру</option><option value="rooms">Комнаты</option><option value="zones">Частые зоны</option></select></label>
-<div class="checks" id="targets"></div>
-<label class="check"><input type="checkbox" id="timed"> Запускать по расписанию</label>
-<div id="when" hidden><input aria-label="Время запуска" id="jobTime" type="time" value="10:00"><div class="checks" id="days"></div>
-<p>По часам сервера. Оставьте его включённым. Пропущенные запуски не повторяются.</p></div>
-<button id="addJob">Сохранить сценарий</button></details>
-</details></section>
-<section><details><summary>Статистика и расходники</summary><div id="totals"></div><button id="metrics" class="light">Прочитать с M40</button></details>
-<details><summary>История и ошибки</summary><div id="journal"></div></details></section>
 </div>
+<div class="stack"><section><div class="line"><h2>Быстрый запуск</h2><button class="txt" data-go="floor">К карте</button></div>
+<div id="quick" class="tiles"></div></section>
+<section><div class="line"><h2>Ближайшая уборка</h2><button class="txt" data-go="jobsPage">Расписание</button></div><p id="next"></p></section>
+<section><div class="line"><h2>Карта</h2><button class="txt" data-go="floor">Открыть</button></div><p id="homeMap"></p><button class="light" data-go="build">Построение карты</button></section></div>
+</div>
+<div id="floor" class="grid page" hidden>
 <div class="stack">
 <section><div class="line"><h2>План квартиры</h2><small id="source">Снимок</small></div>
 <p id="guide"></p>
+<div id="planActions" class="row"><button class="light" id="requestPlan">Получить кадр</button><button class="light" data-go="build">Построение карты</button></div>
 <div id="tools" hidden>
 <select id="tool" aria-label="Инструмент">
 <option value="clean">Уборка зоны</option><option value="rooms">Уборка комнат</option>
@@ -88,16 +109,40 @@
 <details><summary>Элементы и отмена правок</summary><div id="shapes"></div></details>
 </div>
 </section>
-<section><h2>Маршрут и новая карта</h2><p id="feed"></p>
-<button id="listen" class="light">Начать запись</button>
+</div>
+<div class="stack">
+<section id="build"><h2>Построение карты</h2>
+<p id="why"></p><div id="mapping"></div>
+<p id="prep">Освободите проходы и закройте зеркала у пола. Запись включится автоматически.</p>
+</section>
+<section><h2>Маршрут и кадр карты</h2><p id="feed" role="status"></p>
+<div class="row"><button id="listen" class="light">Начать запись</button><button id="requestShot" class="light">Получить кадр</button></div>
+<p id="shotStamp"></p>
 <div id="scanBox" hidden><img id="scan" alt="Последний локальный снимок"><svg id="scanTrack" preserveAspectRatio="none"></svg></div>
-<details><summary>Построение карты</summary>
-<p>Подключите запись, освободите проходы и закройте зеркала у пола. Для старта нужен заряд от 30% и свободная станция. Остановите запись после возвращения, чтобы запросить итоговый кадр.</p>
-<div id="mapping"></div></details>
-<details><summary>Архив карт</summary><p>План из архива нужно сверить с действующей картой M40. Выбор на сервере не переключает этаж на роботе.</p><div id="archives"></div></details></section>
+<button id="enlarge" class="light" hidden>Открыть кадр</button>
+<dialog id="viewer"><div class="line"><h2 id="viewerTitle">Кадр карты</h2><button class="txt" id="closeFrame">Закрыть</button></div><div id="fullImage"></div></dialog>
+</section>
+<section><h2>Архив карт</h2><div id="archives"></div></section>
+</div></div>
+<div id="jobsPage" class="page narrow" hidden>
+<section><h2>Сценарии и расписание</h2>
+<p id="clock"></p><div id="jobs"></div>
+<details><summary>Создать сценарий</summary>
+<label>Название<input id="jobName" maxlength="40" placeholder="Например, после завтрака"></label>
+<label>Что убрать<select id="jobKind"><option value="all">Всю квартиру</option><option value="rooms">Комнаты</option><option value="zones">Частые зоны</option></select></label>
+<div class="checks" id="targets"></div>
+<label class="check"><input type="checkbox" id="timed"> Запускать по расписанию</label>
+<div id="when" hidden><input aria-label="Время запуска" id="jobTime" type="time" value="10:00"><div class="checks" id="days"></div>
+<p>По часам сервера. Оставьте его включённым. Пропущенные запуски не повторяются.</p></div>
+<button id="addJob">Сохранить сценарий</button></details>
+</section></div>
+<div class="grid page" id="summary" hidden><div class="stack">
 <section><div class="line"><h2>Подключение</h2><button class="txt" id="reconnect">Настроить</button></div>
 <p id="device"></p><div class="line"><span id="stamp"></span><button id="refresh" class="txt">Обновить</button></div></section>
+<section><h2>Статистика и расходники</h2><div id="totals"></div><button id="metrics" class="light">Прочитать с M40</button></section>
+</div>
+<section><h2>История и ошибки</h2><div id="journal"></div></section>
 </div></div>
 </main>
-<footer>M40 Local · Go · 0.2</footer>
+<footer>M40 Local · Go · 0.4</footer>
 </body></html>

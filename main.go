@@ -30,6 +30,7 @@ var ui embed.FS
 
 type app struct {
 	phone          *phone
+	androidLink    string
 	mu             dispatcher
 	requests       atomic.Uint64
 	dir, host, key string
@@ -310,6 +311,7 @@ func run() error {
 	phoneMode := flag.Bool("phone", false, "Embedded Android UI")
 	wifi := flag.String("wifi", "", "Android Wi-Fi IPv4/prefix")
 	mobile := flag.String("mobile", "", "Enable Android API on a private IPv4:port")
+	privateLinks := flag.Bool("private-links", false, "Save links to links.json in the data directory instead of printing them")
 	flag.Parse()
 	if *phoneMode && (*mobile != "" || *pair != "" || *discover || *check != "" || *dir == "") {
 		return errors.New("Invalid Android options")
@@ -389,8 +391,19 @@ func run() error {
 		defer stop()
 	}
 	if ph == nil {
+		url := "http://" + a.host + "/#" + a.key
+		if *privateLinks {
+			if err := store(filepath.Join(a.dir, "links.json"), map[string]string{"Web": url, "Android": a.androidLink}); err != nil {
+				return err
+			}
+			fmt.Println("Личные ссылки сохранены в каталоге данных в links.json.")
+		} else {
+			fmt.Printf("M40 Local • Данные: %s\nОткройте личную ссылку в браузере:\n%s\n", a.dir, url)
+			if a.androidLink != "" {
+				fmt.Println("Личная ссылка для Android (храните в секрете)\n" + a.androidLink)
+			}
+		}
 		go a.tick()
-		fmt.Printf("M40 Local • Данные: %s\nОткройте личную ссылку в браузере:\nhttp://%s/#%s\n", a.dir, a.host, a.key)
 	} else {
 		fmt.Printf("M40_URL http://%s/phone.html#%s\n", a.host, a.key)
 	}
